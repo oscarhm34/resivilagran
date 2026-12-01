@@ -283,6 +283,55 @@ def test_la_webapp_recibe_las_instrucciones_en_la_lista_de_tipos(
     assert res.get_json()[0]['instructions'] == 'Asear y vestir.'
 
 
+# ── La franja que recibe el móvil ────────────────────────────────────────────
+#
+# El filtro de la pantalla de finalizar vive en JavaScript (`atencionEnHorario`
+# en worker.html), así que lo que se asegura aquí es el contrato que consume:
+# que la franja llega, en 'HH:MM', y que un tipo sin horario llega con las dos
+# horas vacías — que es lo que hace que se ofrezca siempre.
+
+def test_la_franja_llega_al_movil_en_horas_y_minutos(client, db, worker_headers):
+    _tipo(db, 'Levantar', time(7, 0), time(11, 30))
+
+    tipo = client.get('/api/care-types', headers=worker_headers).get_json()[0]
+
+    assert tipo['start_time'] == '07:00'
+    assert tipo['end_time'] == '11:30'
+
+
+def test_un_tipo_sin_horario_llega_sin_franja(client, db, worker_headers):
+    _tipo(db, 'Cambio de pañal')
+
+    tipo = client.get('/api/care-types', headers=worker_headers).get_json()[0]
+
+    assert tipo['start_time'] is None
+    assert tipo['end_time'] is None
+
+
+def test_el_subtipo_tambien_trae_su_propia_franja(client, db, worker_headers):
+    padre = _tipo(db, 'Higiene')
+    hijo = CareType(name='Ducha', parent_id=padre.id, active=True,
+                    start_time=time(9, 0), end_time=time(13, 0))
+    db.session.add(hijo)
+    db.session.commit()
+
+    tipo = client.get('/api/care-types', headers=worker_headers).get_json()[0]
+
+    assert tipo['start_time'] is None          # la categoría no tiene horario
+    assert tipo['children'][0]['start_time'] == '09:00'
+    assert tipo['children'][0]['end_time'] == '13:00'
+
+
+def test_una_franja_que_cruza_la_medianoche_llega_tal_cual(
+        client, db, worker_headers):
+    """Sin invertir ni partir en dos: el móvil sabe leerla así."""
+    _tipo(db, 'Acostar', time(21, 0), time(1, 0))
+
+    tipo = client.get('/api/care-types', headers=worker_headers).get_json()[0]
+
+    assert (tipo['start_time'], tipo['end_time']) == ('21:00', '01:00')
+
+
 # ── El formulario del panel ──────────────────────────────────────────────────
 
 def test_el_panel_guarda_horario_e_instrucciones(auth_client, db):

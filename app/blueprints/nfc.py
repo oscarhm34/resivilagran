@@ -381,6 +381,14 @@ def api_care_types():
             'icon': ct.icon or '',
             'icon_url': f'/api/uploads/{ct.icon_path}' if ct.icon_path else None,
             'instructions': instrucciones or None,
+            # La franja, para que el movil ofrezca al finalizar solo las
+            # atenciones de esa hora. Va aqui y no en la respuesta del cierre
+            # porque la atencion grupal abre esa pantalla sin pasar por el
+            # servidor: con la franja en el movil, los tres caminos de cierre
+            # quedan cubiertos de una vez. Las dos a None = sin horario, que
+            # se ofrece siempre.
+            'start_time': ct.start_time.strftime('%H:%M') if ct.start_time else None,
+            'end_time': ct.end_time.strftime('%H:%M') if ct.end_time else None,
         }
         # Ordenados: dentro de un grupo el orden decide cual va primero, y
         # una tension que saliera 80/120 seria peor que no agruparla. Con el

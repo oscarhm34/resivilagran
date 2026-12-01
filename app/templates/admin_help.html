@@ -278,6 +278,16 @@
                 <li><strong>Horario:</strong> la franja en que se hace normalmente. Cuando una trabajadora
                     inicia una atencion dentro de esa franja, al finalizar ese tipo <strong>ya viene
                     marcado</strong>. Se puede desmarcar: manda lo que de verdad se hizo.</li>
+                <li><strong>A cada hora, solo lo de esa hora.</strong> Al finalizar, el movil ofrece
+                    unicamente las atenciones cuya franja cubre la hora en que la atencion
+                    <strong>empezo</strong> —no la de cierre, para que una atencion que acaba pasada la
+                    franja no pierda su tipo— mas todas las que no tienen horario. Las de otra hora no
+                    desaparecen: el boton <strong>"Ver todas las atenciones"</strong>, al final de la
+                    lista, las despliega. Una excepcion se puede registrar; lo que no hace es estorbar a
+                    diario.</li>
+                <li>Si a esa hora no toca ninguna de las que tienen horario, la lista se abre
+                    <strong>entera</strong> con un aviso. Nadie se queda con la atencion abierta y sin
+                    nada que elegir.</li>
                 <li>Para una atencion de noche, la franja puede cruzar la medianoche: <strong>de 21:00 a
                     01:00</strong> funciona.</li>
                 <li>Las dos horas van juntas. Si pones solo una, el tipo se guarda <strong>sin</strong>
@@ -2402,6 +2412,16 @@
     <div class="card mb-4" id="changelog">
         <div class="card-header">21. Registro de cambios recientes</div>
         <div class="card-body">
+
+            <h6>Diciembre 2026</h6>
+            <table class="table table-sm">
+                <thead>
+                    <tr><th>Fecha</th><th>Cambio</th></tr>
+                </thead>
+                <tbody>
+                    <tr><td>01/12</td><td><strong>A cada hora, solo las atenciones de esa hora:</strong> al finalizar una atencion, el movil ofrece ahora unicamente los tipos cuyo <strong>horario</strong> cubre la hora en que la atencion empezo, mas los que no tienen horario puesto. Antes salia la lista entera —levantar, acostar, ducha, WC— a cualquier hora del dia, y el tipo correcto habia que buscarlo entre quince que no tocaban. Las atenciones de otra hora no desaparecen: el boton <strong>"Ver todas las atenciones"</strong>, al final de la lista, las despliega para registrar una excepcion. Si a esa hora no toca ninguna de las que tienen horario, la lista se abre entera con un aviso. El horario de cada tipo se pone en <strong>Residentes &rarr; Tipos de atencion</strong>; los tipos sin horario siguen saliendo siempre.</td></tr>
+                </tbody>
+            </table>
 
             <h6>Octubre 2026</h6>
             <table class="table table-sm">

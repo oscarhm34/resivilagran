@@ -309,6 +309,13 @@
            —un bloque con todas las constantes al final de la pantalla— obligaba
            a bajar a escribir y volver a subir por cada constante. */
         .ct-row { display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:6px; }
+        /* Lo que a esta hora no toca. Se oculta por CSS y no con style.display
+           porque el desplegable de una categoria se alterna con estilo inline y
+           lo pisaria. Con .ver-todas en el grid vuelve a salir todo. */
+        #ct-grid:not(.ver-todas) [data-fuera-de-hora="1"] { display:none; }
+        .ct-ver-todas { width:100%;margin:6px 0 2px;padding:12px;border-radius:14px;border:1.5px dashed var(--border);background:var(--surface);color:var(--text-2);font-size:14px;font-weight:600;cursor:pointer;font-family:inherit; }
+        #ct-grid.ver-todas .ct-ver-todas { display:none; }
+        .ct-aviso-hora { color:var(--text-2);font-size:13px;text-align:center;padding:2px 0 10px; }
         .ct-row > .ct-btn { flex:1 1 auto;margin-bottom:0; }
         .ct-row.con-constantes > .ct-btn { flex:0 1 auto; }
         .ct-vitals { display:flex;flex-wrap:wrap;align-items:center;gap:8px; }
@@ -3996,6 +4003,29 @@ function renderCareTypesError() {
     });
 }
 
+// La hora de la atencion como 'HH:MM', que es el formato en que vienen las
+// franjas. Manda la hora de INICIO, no la de cierre: quien empieza a las 9:55
+// una atencion de 8:00 a 10:00 y la cierra a las 10:05 sigue viendo su tipo.
+function horaDeLaAtencion(data) {
+    const iso = data && data.start_time;
+    const d = iso ? new Date(iso) : new Date();
+    const valida = !isNaN(d.getTime()) ? d : new Date();
+    return String(valida.getHours()).padStart(2, '0') + ':'
+         + String(valida.getMinutes()).padStart(2, '0');
+}
+
+// Espejo en cliente de _tipos_de_atencion_a_esta_hora() (app/utils.py): si
+// cambia la regla alli, hay que cambiarla aqui. Sin franja configurada el tipo
+// se ofrece siempre, que es como se comportan los que no tienen horario. Si el
+// inicio es mayor que el fin, la franja cruza la medianoche (21:00 a 01:00).
+// Las horas son 'HH:MM' con cero delante, asi que se comparan como texto.
+function atencionEnHorario(ct, hhmm) {
+    const ini = ct.start_time, fin = ct.end_time;
+    if (!ini || !fin) return true;
+    return ini <= fin ? (hhmm >= ini && hhmm <= fin)
+                      : (hhmm >= ini || hhmm <= fin);
+}
+
 // El tipo que tocaba a la hora en que empezo la atencion viene ya marcado. Se
 // marca, no se impone: se quita con un toque, como cualquier otro.
 function marcarTiposSugeridos(grid, ids) {
@@ -4024,6 +4054,9 @@ function showCareTypesEnd(data) {
     // Reset group picker
     $('ct-group-picker').style.display = 'none';
     $('ct-grid').style.display = 'block';
+    // La pantalla se reutiliza entre residentes y entre miembros de un grupo,
+    // asi que el "ver todas" de la anterior no se arrastra a la siguiente.
+    $('ct-grid').classList.remove('ver-todas');
     $('ct-footer').style.display = '';
     $('ct-confirm').style.display = '';
     limpiarConstantes();
@@ -4099,19 +4132,32 @@ function showCareTypesEnd(data) {
         grid.innerHTML = '<p style="color:var(--text-2);font-size:14px;text-align:center;padding:20px 0">No hay ningún tipo de atención dado de alta.<br>Avisa a coordinación para que los configure: hasta entonces la atención no se puede finalizar.<br>Pulsa Cancelar para volver, la sesión sigue abierta.</p>';
         bloquearConfirmar('No hay tipos de atención configurados');
     } else {
+        // Solo se ofrecen las atenciones cuya franja cubre la hora de esta
+        // atencion. Las que no tienen horario se ofrecen siempre. Las de otra
+        // hora no desaparecen: quedan detras de "Ver todas las atenciones", que
+        // es lo que permite registrar una excepcion sin que estorbe a diario.
+        const hora = horaDeLaAtencion(data);
         let html = '';
+        let ofrecidos = 0, ocultos = 0;
+        const marca = enHora => enHora ? '' : ' data-fuera-de-hora="1"';
         for (const ct of S.careTypes) {
             if (ct.children && ct.children.length) {
                 // Category with sub-types
-                html += `<div class="ct-category" data-cat-id="${ct.id}">
+                const hijos = ct.children;
+                const enHora = hijos.map(sub => atencionEnHorario(sub, hora));
+                enHora.forEach(ok => { if (ok) ofrecidos++; else ocultos++; });
+                // La categoria se esconde solo si ninguno de sus hijos toca a
+                // esta hora: con uno que toque, la categoria se ve y dentro
+                // salen unicamente los de esa hora.
+                html += `<div class="ct-category" data-cat-id="${ct.id}"${marca(enHora.some(ok => ok))}>
                     <div class="ct-category-header" data-toggle-cat="${ct.id}">
                         <span class="ct-category-icon">${ct.icon_url ? `<img data-auth-src="${ct.icon_url}" style="width:20px;height:20px;object-fit:contain">` : (ct.icon || '❤️')}</span>
                         <span class="ct-category-name">${ct.name}</span>
                         <span class="ct-category-arrow" id="cat-arrow-${ct.id}">▶</span>
                     </div>
                     <div class="ct-sub-grid" id="cat-sub-${ct.id}" style="display:none">
-                        ${ct.children.map(sub => `
-                            <button class="ct-sub-btn" data-id="${sub.id}">
+                        ${hijos.map((sub, i) => `
+                            <button class="ct-sub-btn" data-id="${sub.id}"${marca(enHora[i])}>
                                 <span>${sub.icon_url ? `<img data-auth-src="${sub.icon_url}" style="width:20px;height:20px;object-fit:contain">` : (sub.icon || '')}</span>
                                 <span>${sub.name}</span>
                                 <span class="ct-selected-mark">✓</span>
@@ -4120,7 +4166,9 @@ function showCareTypesEnd(data) {
                 </div>`;
             } else {
                 // Standalone type
-                html += `<div class="ct-row">
+                const enHora = atencionEnHorario(ct, hora);
+                if (enHora) ofrecidos++; else ocultos++;
+                html += `<div class="ct-row"${marca(enHora)}>
                     <button class="ct-btn" data-id="${ct.id}" style="display:flex;flex-direction:row;gap:10px;padding:12px 14px;border-radius:14px">
                         <span class="ct-icon">${ct.icon_url ? `<img data-auth-src="${ct.icon_url}" style="width:28px;height:28px;object-fit:contain">` : (ct.icon || '❤️')}</span>
                         <span class="ct-label" style="text-align:left;flex:1">${ct.name}</span>
@@ -4129,7 +4177,19 @@ function showCareTypesEnd(data) {
                 </div>`;
             }
         }
+        if (ocultos) {
+            html += '<button type="button" class="ct-ver-todas" id="ct-ver-todas">Ver todas las atenciones</button>';
+        }
+        // Si a esta hora no toca ninguna, salen todas desde el principio: nadie
+        // se puede quedar con la atencion abierta y sin nada que elegir.
+        if (!ofrecidos) {
+            html = '<p class="ct-aviso-hora">A esta hora no toca ninguna de las atenciones con horario. '
+                 + 'Salen todas para que puedas elegir.</p>' + html;
+        }
         grid.innerHTML = html;
+        grid.classList.toggle('ver-todas', !ofrecidos);
+        const verTodas = $('ct-ver-todas');
+        if (verTodas) verTodas.addEventListener('click', () => grid.classList.add('ver-todas'));
 
         // Category toggle
         grid.querySelectorAll('[data-toggle-cat]').forEach(header => {
@@ -4171,6 +4231,10 @@ function startGroupFinalization(members, recordIds) {
         resident_id: m.resident_id || null,
         resident_name: m.subject,
         photo_url: m.photo_url || null,
+        // La hora en que empezo la atencion del grupo: es la que decide qué
+        // tipos se ofrecen. El grupal abre la pantalla de tipos sin pasar por
+        // el servidor, asi que la hora la trae la tarjeta de sesion activa.
+        start_time: m.start_time || null,
         finalized: false,
     }));
     S.pendingGroupRecordIds = recordIds;
@@ -4254,6 +4318,7 @@ function renderGroupPicker() {
                 resident_name: step.resident_name,
                 resident_id: null,
                 photo_url: step.photo_url,
+                start_time: step.start_time,
                 _isGroup: false,
                 _fromGroupPicker: true,
             });
