@@ -56,8 +56,9 @@
                         <li><a href="#backups">18b. Copias de seguridad</a></li>
                         <li><a href="#auditoria">18c. Registro de auditoria</a></li>
                         <li><a href="#mensajes">19. Mensajeria interna</a></li>
-                        <li><a href="#idiomas">20. Idioma de la webapp</a></li>
-                        <li><a href="#changelog">21. Registro de cambios</a></li>
+                        <li><a href="#presencia">20. Control de presencia</a></li>
+                        <li><a href="#idiomas">21. Idioma de la webapp</a></li>
+                        <li><a href="#changelog">22. Registro de cambios</a></li>
                     </ul>
                 </div>
             </div>
@@ -1263,7 +1264,8 @@
             <ul>
                 <li><strong>Registros de limpieza:</strong> Consulta con filtros por <strong>estado</strong> (En curso / Finalizados), fecha, trabajador y habitacion. Checklist visible en cada registro. El admin puede <strong>cerrar</strong> una sesion abierta o <strong>eliminar</strong> el registro.</li>
                 <li><strong>Registros de atencion:</strong> Consulta con filtros por <strong>estado</strong> (En curso / Finalizados), fecha, <strong>hora</strong>, trabajador, residente y tipo de atencion. Constantes vitales visibles en cada registro. El admin puede <strong>cerrar</strong> una sesion abierta, <strong>corregir el tipo</strong> de un registro ya finalizado con el boton del lapiz (util para los registros antiguos que quedaron sin tipo o para arreglar una seleccion equivocada) o <strong>eliminar</strong> el registro.</li>
-                <li><strong>Fichajes por trabajador:</strong> Historial de inicio/fin de sesiones por trabajador y fecha.</li>
+                <li><strong>Control de presencia:</strong> Las <strong>horas de jornada</strong>: a que hora entra y a que hora sale cada trabajadora. Ver <a href="#presencia">20. Control de presencia</a>.</li>
+                <li><strong>Actividad por trabajador:</strong> Historial de inicio/fin de sesiones por trabajador y fecha. <strong>No son horas de jornada</strong> —para eso esta Control de presencia—: esto dice lo que ha hecho, no cuanto tiempo ha estado en la casa. Antes se llamaba "Fichajes por trabajador", que se confundia con lo otro.</li>
                 <li><strong>Control diario:</strong> La hoja del dia, lista para imprimir. Ver abajo.</li>
                 <li><strong>Ultima limpieza:</strong> Vista rapida de cuando se limpio por ultima vez cada zona.</li>
             </ul>
@@ -2369,8 +2371,69 @@
     </div>
 
     <!-- 20. Idioma de la webapp -->
+    <div class="card mb-4" id="presencia">
+        <div class="card-header"><strong>20. Control de presencia</strong> <span class="badge bg-success">NUEVO</span></div>
+        <div class="card-body">
+            <p>La aplicacion sabia <strong>que</strong> se habia hecho —cada atencion y cada limpieza, con su
+               hora— pero no <strong>cuando habia estado cada una en la casa</strong>. Las horas de jornada se
+               llevaban aparte. Con esto se fichan desde el movil.</p>
+
+            <h6>Lo que ve la trabajadora</h6>
+            <ul>
+                <li>Al entrar en la webapp sale <strong>una sola pantalla: "Registrar entrada"</strong>. Hasta
+                    que no ficha no puede hacer nada mas —ni atenciones, ni limpiezas, ni el asistente—.
+                    Solo puede fichar o cerrar sesion.</li>
+                <li>Fichada la entrada, en el inicio le queda arriba una tarjeta verde: <strong>"Dentro desde
+                    las 07:02"</strong> con el tiempo que lleva, y el boton <strong>"Registrar salida"</strong>.</li>
+                <li>La salida pide confirmacion y dice cuanto lleva, para que nadie la ficha sin querer.</li>
+                <li><strong>No puede fichar la salida si tiene una atencion o una limpieza sin cerrar</strong>:
+                    le dice cual es. Si no, ese registro quedaria abierto para siempre y, encima, fuera de su
+                    jornada.</li>
+                <li>Si hace <strong>turno partido</strong>, al volver por la tarde le vuelve a pedir la
+                    entrada: son dos jornadas del mismo dia, y asi constan.</li>
+                <li><strong>Cerrar sesion no ficha la salida.</strong> La aplicacion cierra sesion sola por
+                    inactividad (moviles compartidos), asi que hacerlo registraria salidas falsas a media
+                    jornada.</li>
+            </ul>
+
+            <h6 class="mt-3">Lo que ve coordinacion</h6>
+            <p>En <strong>Registros &rarr; Control de presencia</strong>:</p>
+            <ul>
+                <li><strong>Dentro ahora mismo:</strong> quien esta fichado en este momento y desde que hora.
+                    Es la respuesta a "quien hay en la casa".</li>
+                <li><strong>Jornadas del mes</strong>, filtrando por trabajadora, con la duracion de cada una,
+                    el <strong>total de horas</strong> y exportacion a <strong>Excel</strong>.</li>
+                <li><strong>Anadir jornada</strong> a mano, para quien no pudo fichar: sin movil, sin cobertura
+                    o con la aplicacion cerrada.</li>
+                <li><strong>Corregir</strong> las horas de una jornada, con el motivo. La fila queda marcada
+                    como <strong>"Corregido a mano"</strong> —tambien en el Excel— y el cambio entra en el
+                    <a href="#auditoria">registro de auditoria</a>.</li>
+            </ul>
+
+            <h6 class="mt-3">La salida que se olvida fichar</h6>
+            <p>Pasa, y la aplicacion <strong>no se la inventa</strong>: la jornada se queda abierta y sale
+               marcada en rojo como <strong>SIN CERRAR</strong>. Una jornada abierta de <strong>hoy</strong> es
+               alguien que esta dentro; una de <strong>ayer</strong> es una salida olvidada, y hay que
+               corregirla con la hora real.</p>
+            <p>Es a proposito. Un fichaje es un documento laboral: una hora de salida que nadie ha fichado no
+               vale para justificar horas, y si algun dia hay una discrepancia, esa hora inventada seria la
+               que consta.</p>
+
+            <h6 class="mt-3">Lo que el fichaje NO hace</h6>
+            <ul>
+                <li><strong>No se compara con el cuadrante.</strong> Fichar no exige tener turno asignado ese
+                    dia: quien cubre una baja de ultima hora tiene que poder fichar antes de que nadie toque
+                    el cuadrante. Cuadrar horas fichadas con horas planificadas se hace mirando las dos
+                    pantallas.</li>
+                <li><strong>No pide foto.</strong> Queda registrado quien ficha, desde que movil y a que hora;
+                    la entrada es de un toque.</li>
+                <li><strong>No se cierra solo nunca</strong>, ni a las doce horas ni al apagar el movil.</li>
+            </ul>
+        </div>
+    </div>
+
     <div class="card mb-4" id="idiomas">
-        <div class="card-header"><strong>20. Idioma de la webapp</strong></div>
+        <div class="card-header"><strong>21. Idioma de la webapp</strong></div>
         <div class="card-body">
             <p>La webapp del movil se puede usar en <strong>castellano, arabe, frances e ingles</strong>.
                El panel de administracion sigue estando solo en castellano.</p>
@@ -2410,7 +2473,7 @@
 
     <!-- 21. Registro de cambios -->
     <div class="card mb-4" id="changelog">
-        <div class="card-header">21. Registro de cambios recientes</div>
+        <div class="card-header">22. Registro de cambios recientes</div>
         <div class="card-body">
 
             <h6>Diciembre 2026</h6>
@@ -2419,6 +2482,8 @@
                     <tr><th>Fecha</th><th>Cambio</th></tr>
                 </thead>
                 <tbody>
+                    <tr><td>02/12</td><td><strong>Control de presencia: se ficha la entrada y la salida:</strong> la aplicacion sabia que se habia hecho, pero no cuando habia estado cada una en la casa; las horas de jornada se llevaban aparte. Ahora, al entrar en la webapp, la trabajadora se encuentra <strong>una sola pantalla</strong>: "Registrar entrada", y hasta que no ficha no puede hacer nada mas. Luego le queda en el inicio una tarjeta con el tiempo que lleva dentro y el boton de <strong>"Registrar salida"</strong>, que no la deja salir con una atencion o una limpieza sin cerrar. En el panel, <strong>Registros &rarr; Control de presencia</strong> ensena <strong>quien esta dentro ahora mismo</strong>, las jornadas del mes con su total de horas, y deja <strong>corregir</strong> una hora o <strong>anadir</strong> una jornada a mano, con el motivo. Una salida que se olvida fichar <strong>no se inventa</strong>: la jornada se queda marcada como SIN CERRAR para corregirla con la hora real. El fichaje <strong>no</strong> se compara con el cuadrante y <strong>no</strong> pide foto.</td></tr>
+                    <tr><td>02/12</td><td><strong>"Fichajes por trabajador" pasa a llamarse "Actividad por trabajador":</strong> ese informe nunca fueron horas de jornada —ensena los inicios y fines de atenciones y limpiezas— y el nombre se confundia con el fichaje de verdad, que es el nuevo Control de presencia. Es el mismo informe, con el mismo contenido y en el mismo sitio.</td></tr>
                     <tr><td>01/12</td><td><strong>A cada hora, solo las atenciones de esa hora:</strong> al finalizar una atencion, el movil ofrece ahora unicamente los tipos cuyo <strong>horario</strong> cubre la hora en que la atencion empezo, mas los que no tienen horario puesto. Antes salia la lista entera —levantar, acostar, ducha, WC— a cualquier hora del dia, y el tipo correcto habia que buscarlo entre quince que no tocaban. Las atenciones de otra hora no desaparecen: el boton <strong>"Ver todas las atenciones"</strong>, al final de la lista, las despliega para registrar una excepcion. Si a esa hora no toca ninguna de las que tienen horario, la lista se abre entera con un aviso. El horario de cada tipo se pone en <strong>Residentes &rarr; Tipos de atencion</strong>; los tipos sin horario siguen saliendo siempre.</td></tr>
                 </tbody>
             </table>

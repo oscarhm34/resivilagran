@@ -1,14 +1,20 @@
 {% extends "base.html" %}
-{% block title %}Fichajes por Trabajador{% endblock %}
+{% block title %}Actividad por Trabajador{% endblock %}
 
 {% block content %}
 <div class="py-4">
 
     <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap">
-        <h1 class="h3 mb-0">Fichajes por Trabajador</h1>
+        <div>
+            <h1 class="h3 mb-0">Actividad por Trabajador</h1>
+            <p class="small mb-0 mt-1" style="color:var(--color-text-secondary)">
+                Inicios y fines de atenciones y limpiezas. No son horas de jornada:
+                para eso, <a href="{{ url_for('attendance.control_presencia') }}">Control de presencia</a>.
+            </p>
+        </div>
         {% if records %}
         <span class="small mt-1 mt-md-0" style="color:var(--color-text-secondary)">
-            {{ records|length }} fichaje{{ 's' if records|length != 1 }}
+            {{ records|length }} registro{{ 's' if records|length != 1 }}
         </span>
         {% endif %}
     </div>
@@ -56,7 +62,7 @@
 
     {% if selected_worker %}
     <p class="mb-3" style="color:var(--color-text-secondary)">
-        Fichajes de <strong style="color:var(--color-text)">{{ selected_worker.name }}</strong>
+        Actividad de <strong style="color:var(--color-text)">{{ selected_worker.name }}</strong>
         en <strong style="color:var(--color-text)">{{ filters.month }}</strong>
     </p>
     {% endif %}
@@ -101,9 +107,9 @@
                     <tr>
                         <td colspan="5" class="text-center py-4" style="color:var(--color-text-secondary)">
                             {% if filters.worker_id and filters.month %}
-                                No hay fichajes para este trabajador en el mes seleccionado.
+                                No hay actividad registrada de este trabajador en el mes seleccionado.
                             {% else %}
-                                Selecciona un trabajador y un mes para ver sus fichajes.
+                                Selecciona un trabajador y un mes para ver su actividad.
                             {% endif %}
                         </td>
                     </tr>

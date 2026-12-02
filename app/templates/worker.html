@@ -656,6 +656,35 @@
         <div class="spacer"></div>
     </div>
 
+    <!-- ══ FICHAR LA ENTRADA ══
+         Hasta que no ficha no se puede hacer nada mas. Es la misma idea que el
+         bloqueo por formacion obligatoria, pero en pantalla propia en vez de
+         machacar el `innerHTML` del inicio: asi el inicio sigue intacto detras y
+         al fichar no hay que reconstruirlo. -->
+    <div id="screen-presence" class="screen">
+        <div class="home-header">
+            <div>
+                <div class="home-greeting">Bienvenido</div>
+                <div class="home-name" id="presence-name">—</div>
+            </div>
+            <button class="btn-logout" onclick="doLogout()">Cerrar sesión</button>
+        </div>
+        <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;flex:1;gap:4px">
+            <div style="font-size:3.4rem">🕒</div>
+            <h2 style="font-family:'Outfit',system-ui,sans-serif;font-weight:700;font-size:22px;margin:4px 0 2px">Registra tu entrada</h2>
+            <p style="font-size:14px;color:var(--text-2);margin:0 0 18px;max-width:300px">
+                Antes de empezar a trabajar tienes que fichar. Así quedan registradas tus horas.
+            </p>
+            <div id="presence-clock" style="font-family:'Outfit',system-ui,sans-serif;font-size:44px;font-weight:700;line-height:1">--:--</div>
+            <div id="presence-day" style="font-size:13px;color:var(--text-2);margin-bottom:26px"></div>
+            <button class="btn-cam primary" id="btn-presence-in"
+                    style="width:100%;max-width:320px;min-height:64px;font-size:18px;background:var(--green);color:#fff">
+                Registrar entrada
+            </button>
+            <div id="presence-error" style="display:none;margin-top:16px;max-width:320px;background:var(--tint-warn-bg);color:var(--tint-warn-fg);border-radius:12px;padding:12px 14px;font-size:13px"></div>
+        </div>
+    </div>
+
     <!-- ══ HOME ══ -->
     <div id="screen-home" class="screen">
         <div class="home-header">
@@ -669,6 +698,23 @@
                 <button class="btn-logout" id="btn-idioma" title="Idioma" aria-label="Idioma">🌐</button>
                 <button class="btn-logout" id="btn-logout" onclick="doLogout()">Cerrar sesión</button>
             </div>
+        </div>
+
+        <!-- Jornada en curso. Va arriba del todo: es lo primero que hay que ver
+             al entrar, y el boton de salida tiene que estar donde se encuentre
+             sin buscarlo. -->
+        <div id="presence-card" style="display:none;align-items:center;gap:12px;background:var(--green-lt);border:1.5px solid var(--green);border-radius:14px;padding:12px 14px;margin-bottom:16px">
+            <div style="flex:1;min-width:0">
+                <div style="font-size:12px;color:var(--green-dk);font-weight:700;text-transform:uppercase;letter-spacing:.04em">Jornada en curso</div>
+                <div style="font-size:14px;font-weight:600;margin-top:2px">
+                    Dentro desde las <span id="presence-since">--:--</span>
+                    · <span id="presence-timer" style="font-variant-numeric:tabular-nums">00:00:00</span>
+                </div>
+            </div>
+            <button class="btn-cam" id="btn-presence-out"
+                    style="background:var(--surface);border:1.5px solid var(--green);color:var(--green-dk);min-height:48px;flex-shrink:0">
+                Registrar salida
+            </button>
         </div>
 
         <!-- Aviso de carga fallida: sin esto una pantalla vacía por falta de red
@@ -1802,6 +1848,20 @@
         </div>
     </dialog>
 
+    <!-- Registrar la salida. Con dialogo y no con confirm(): los nativos rompen
+         la experiencia de PWA y bloquean la pagina. -->
+    <dialog id="salida-dialog" style="border-radius:18px;border:none;padding:0;max-width:320px;width:90%;box-shadow:0 10px 40px rgba(0,0,0,.3);background:var(--surface)">
+        <div style="padding:24px">
+            <p style="font-weight:700;font-size:16px;font-family:'Outfit',system-ui,sans-serif;margin:0 0 6px">Registrar salida</p>
+            <p style="color:var(--text-2);font-size:14px;margin:0 0 4px">Se cerrará tu jornada de hoy.</p>
+            <p style="color:var(--text-2);font-size:14px;margin:0 0 22px" id="salida-dialog-horas"></p>
+            <div style="display:flex;gap:10px;justify-content:flex-end">
+                <button id="salida-dialog-no" style="padding:10px 18px;border-radius:12px;border:1.5px solid var(--border);background:none;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit;color:var(--text)">Seguir trabajando</button>
+                <button id="salida-dialog-yes" style="padding:10px 18px;border-radius:12px;border:none;background:var(--green);color:#fff;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit">Registrar salida</button>
+            </div>
+        </div>
+    </dialog>
+
     <!-- Idioma de la webapp -->
     <dialog id="lang-dialog" style="border:none;border-radius:20px;padding:0;max-width:340px;width:90vw;background:var(--surface);box-shadow:0 20px 60px rgba(0,0,0,.3)">
         <div style="padding:24px">
@@ -1920,6 +1980,9 @@ const S = {
     sessions:    [],             // active sessions array
     careTypes:   [],
     careTypesFailed: false,
+    // La jornada abierta, o null si todavia no ha fichado la entrada. Sin esto
+    // la webapp no deja pasar del fichaje.
+    presencia:   null,
     pendingCode: null,
     pendingRName:null,
     timerInt:    null,
@@ -2122,6 +2185,13 @@ function traducirError(data) {
         data.error = t('Habitación no encontrada');
     } else if (data.code === 'RESIDENT_NOT_FOUND') {
         data.error = t('Residente no encontrado');
+    } else if (data.code === 'TRABAJO_ABIERTO' && data.pendiente) {
+        // La frase se monta aqui para que se traduzca entera: del servidor solo
+        // viene el tipo y el nombre propio, que no se traduce.
+        const lista = data.pendiente.map(p => p.nombre
+            ? t(p.tipo === 'limpieza' ? 'limpieza de {0}' : 'atención de {0}', [p.nombre])
+            : t(p.tipo === 'limpieza' ? 'una limpieza' : 'una atención')).join(', ');
+        data.error = t('Antes de salir tienes que cerrar: {0}.', [lista]);
     }
 }
 
@@ -2167,6 +2237,12 @@ function pintarEspera(sufijo, elSec) {
 function startGlobalTimer() {
     clearInterval(S.timerInt);
     S.timerInt = setInterval(() => {
+        // El contador de la jornada va aqui y no en un temporizador propio: ya
+        // hay uno latiendo cada segundo y dos relojes se desincronizan.
+        if (S.presencia && S.presencia.check_in) {
+            const el = $('presence-timer');
+            if (el) el.textContent = fmt(elapsed(S.presencia.check_in));
+        }
         const maxSec = (S.sessionMaxMinutes || 120) * 60;
         const seenGroups = new Set();
         S.sessions.forEach(sess => {
@@ -2253,9 +2329,16 @@ $('login-form').addEventListener('submit', async e => {
 function doLogout() {
     clearInterval(S.timerInt);
     clearInterval(notifPollInt);
+    clearInterval(relojFichajeInt);
     stopNfc();
     S.token = S.workerId = S.workerName = null;
     S.sessions = [];
+    // La jornada es de quien ficho, no del telefono: en un movil compartido la
+    // siguiente no puede encontrarse la tarjeta de la anterior. Cerrar sesion
+    // NO ficha la salida: la aplicacion la cierra sola por inactividad, asi que
+    // eso registraria salidas falsas a media jornada.
+    S.presencia = null;
+    if ($('presence-card')) $('presence-card').style.display = 'none';
     stopChatPolling();
     CHAT.lastUnread = null;
     CHAT.list = []; CHAT.cursor = 0; CHAT.open = null;
@@ -2322,8 +2405,20 @@ async function loadConfig() {
 async function initHome() {
     $('home-name').textContent = S.workerName || '—';
     chatFabBloqueado = false;
-    show('screen-home');
     homeLoadError = false;
+    // El fichaje se comprueba ANTES de ensenar el inicio, y por eso va en serie
+    // y no con el resto de cargas: ensenar el inicio y taparlo despues deja un
+    // segundo en el que se puede tocar cualquier cosa sin haber fichado.
+    //
+    // Si la consulta falla por falta de red no se bloquea a nadie: se deja
+    // pasar, igual que con los demas datos del inicio. Un fallo de cobertura no
+    // puede dejar a una trabajadora sin poder registrar lo que hace.
+    if (await cargarPresencia() && !S.presencia) {
+        mostrarFichajeEntrada();
+        return;
+    }
+    show('screen-home');
+    pintarPresencia();
     loadQuickPhrases();
     // La configuracion, primero y sola: las tarjetas de sesion se dibujan segun
     // `S.config`, y en paralelo se dibujaban antes de que llegara. Con el modo
@@ -2384,6 +2479,125 @@ function showMandatoryTrainingBlock(pill) {
         startTraining(pill.id);
     });
 }
+
+// ── Control de presencia ─────────────────────────────────────────────────
+//
+// Al entrar en la webapp hay que fichar antes de poder hacer nada: lo que se
+// registraba era el trabajo (cada atencion, cada limpieza) pero no las horas de
+// jornada, que se llevaban aparte. La salida se ficha a mano y no se cierra
+// sola: una hora de salida que nadie ha fichado no vale para justificar horas.
+
+let relojFichajeInt = null;
+
+async function cargarPresencia() {
+    const { ok, data } = await api('/api/worker/attendance');
+    if (!ok) return false;          // sin red se deja pasar: ver initHome
+    S.presencia = data.abierto || null;
+    return true;
+}
+
+// La pantalla de fichar: lo unico que se puede hacer es fichar o salir de la
+// sesion. El asistente se bloquea igual que con la formacion obligatoria.
+function mostrarFichajeEntrada() {
+    chatFabBloqueado = true;
+    $('presence-name').textContent = S.workerName || '—';
+    $('presence-error').style.display = 'none';
+    const btn = $('btn-presence-in');
+    btn.disabled = false;
+    btn.textContent = 'Registrar entrada';
+    clearInterval(relojFichajeInt);
+    const pintarReloj = () => {
+        const ahora = new Date(Date.now() - clockSkew);
+        $('presence-clock').textContent =
+            String(ahora.getHours()).padStart(2, '0') + ':' +
+            String(ahora.getMinutes()).padStart(2, '0');
+        $('presence-day').textContent = ahora.toLocaleDateString(I18N.locale(), {
+            weekday: 'long', day: 'numeric', month: 'long' });
+    };
+    pintarReloj();
+    relojFichajeInt = setInterval(pintarReloj, 20000);
+    show('screen-presence');
+    actualizarChatFab();
+}
+
+// La tarjeta del inicio: desde que hora esta dentro y el boton de salir.
+function pintarPresencia() {
+    const card = $('presence-card');
+    if (!card) return;
+    if (!S.presencia || !S.presencia.check_in) {
+        card.style.display = 'none';
+        return;
+    }
+    const desde = new Date(S.presencia.check_in);
+    $('presence-since').textContent =
+        String(desde.getHours()).padStart(2, '0') + ':' +
+        String(desde.getMinutes()).padStart(2, '0');
+    $('presence-timer').textContent = fmt(elapsed(S.presencia.check_in));
+    card.style.display = 'flex';
+}
+
+async function ficharEntrada() {
+    const btn = $('btn-presence-in');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner" style="margin-right:8px"></span> Registrando…';
+    const { ok, data } = await api('/api/worker/attendance/in', 'POST',
+                                   { worker_id: parseInt(S.workerId) });
+    // El 409 no es un fallo: es que ya estaba fichada (doble toque, o entro
+    // desde otro movil). Se sigue adelante con la jornada que ya hay.
+    if (ok || data.abierto) {
+        S.presencia = data.abierto || null;
+        clearInterval(relojFichajeInt);
+        chatFabBloqueado = false;
+        await initHome();
+        return;
+    }
+    btn.disabled = false;
+    btn.textContent = 'Registrar entrada';
+    const aviso = $('presence-error');
+    aviso.textContent = data.error || 'No se ha podido registrar la entrada. Inténtalo de nuevo.';
+    aviso.style.display = '';
+}
+
+function pedirSalida() {
+    if (!S.presencia) return;
+    $('salida-dialog-horas').textContent = t('Llevas {0} desde las {1}.', [
+        fmt(elapsed(S.presencia.check_in)),
+        $('presence-since').textContent,
+    ]);
+    $('salida-dialog').showModal();
+}
+
+async function ficharSalida() {
+    const btn = $('btn-presence-out');
+    btn.disabled = true;
+    const { ok, data } = await api('/api/worker/attendance/out', 'POST',
+                                   { worker_id: parseInt(S.workerId) });
+    btn.disabled = false;
+    if (ok) {
+        S.presencia = null;
+        toast(t('Salida registrada. Jornada de {0}.', [data.duration_display || '']));
+        // Vuelve a pedir el fichaje: quien hace partido entra otra vez por la
+        // tarde, y eso es una jornada nueva.
+        mostrarFichajeEntrada();
+        return;
+    }
+    // Lo importante del rechazo por trabajo abierto es QUE le falta por cerrar,
+    // asi que se dice y se la deja mirando sus sesiones, no un toast y a ciegas.
+    toast(data.error || 'No se ha podido registrar la salida');
+    if (data.code === 'TRABAJO_ABIERTO') {
+        await loadActiveSessions();
+        show('screen-home');
+    }
+}
+
+$('btn-presence-in').addEventListener('click', ficharEntrada);
+$('btn-presence-out').addEventListener('click', pedirSalida);
+$('salida-dialog-no').addEventListener('click', () => $('salida-dialog').close());
+$('salida-dialog-yes').addEventListener('click', () => {
+    $('salida-dialog').close();
+    ficharSalida();
+});
+
 
 // ── Worker notification polling ──────────────────────────────────────────
 let notifPollInt = null;
@@ -2685,8 +2899,9 @@ async function refreshAll() {
     btn.textContent = '⟳';
     try {
         homeLoadError = false;
-        await Promise.all([loadActiveSessions(), loadHistory(), loadCareTypes(), loadMyGroups(), loadPendingItems(), loadChats()]);
+        await Promise.all([loadActiveSessions(), loadHistory(), loadCareTypes(), loadMyGroups(), loadPendingItems(), loadChats(), cargarPresencia()]);
         mostrarAvisoDeCarga();          // avisa el mismo si algo ha fallado
+        pintarPresencia();
         if (!homeLoadError) toast('Datos actualizados');
     } catch (e) { toast('Error al actualizar'); }
     btn.disabled = false;

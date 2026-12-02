@@ -1,0 +1,334 @@
+{% extends "base.html" %}
+{% block title %}Control de presencia{% endblock %}
+
+{% block content %}
+<div class="py-4">
+
+    <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap">
+        <div>
+            <h1 class="h3 mb-0">Control de presencia</h1>
+            <p class="small mb-0 mt-1" style="color:var(--color-text-secondary)">
+                Horas de jornada: a qué hora entra y a qué hora sale cada trabajadora.
+                Para ver qué ha hecho, <a href="{{ url_for('residents.fichajes_trabajador') }}">Actividad por trabajador</a>.
+            </p>
+        </div>
+        <button type="button" class="btn btn-primary mt-2 mt-md-0"
+                data-bs-toggle="modal" data-bs-target="#altaModal">
+            <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Añadir jornada
+        </button>
+    </div>
+
+    <!-- Quien esta dentro ahora. Lo primero, porque es la pregunta que se hace
+         en el momento: "quien hay en la casa". Las jornadas que se quedaron
+         abiertas de dias anteriores van aparte: no son gente dentro, son una
+         correccion pendiente, y contarlas aqui daria un numero falso. -->
+    <div class="card mb-4">
+        <div class="card-header">
+            Dentro ahora mismo
+            <span class="badge bg-secondary ms-1">{{ dentro_ahora|length }}</span>
+        </div>
+        <div class="card-body">
+            {% if dentro_ahora %}
+            <div class="d-flex flex-wrap gap-2">
+                {% for j in dentro_ahora %}
+                <div class="d-flex align-items-center gap-2 px-3 py-2"
+                     style="background:var(--color-bg);border:1px solid var(--color-border);border-radius:var(--radius-md)">
+                    <span class="status-badge status-success">Dentro</span>
+                    <div>
+                        <div class="fw-semibold">{{ j.cleaner.name if j.cleaner else '—' }}</div>
+                        <div class="small" style="color:var(--color-text-secondary)">
+                            Desde las {{ j.check_in.strftime('%H:%M') }}
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="mb-0" style="color:var(--color-text-secondary)">Ahora mismo no hay nadie fichado.</p>
+            {% endif %}
+
+            {% if olvidadas %}
+            <hr style="border-color:var(--color-border)">
+            <p class="fw-semibold mb-2" style="color:var(--color-danger)">
+                <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
+                {{ olvidadas|length }} jornada{{ 's' if olvidadas|length != 1 }} sin cerrar de días anteriores
+            </p>
+            <p class="small" style="color:var(--color-text-secondary)">
+                Son salidas que se olvidó fichar. La aplicación no inventa la hora:
+                corrígelas con la hora real desde la tabla de abajo.
+            </p>
+            <div class="d-flex flex-wrap gap-2">
+                {% for j in olvidadas %}
+                <div class="d-flex align-items-center gap-2 px-3 py-2"
+                     style="background:var(--color-bg);border:1px solid var(--color-danger);border-radius:var(--radius-md)">
+                    <span class="status-badge status-danger">Sin cerrar</span>
+                    <div>
+                        <div class="fw-semibold">{{ j.cleaner.name if j.cleaner else '—' }}</div>
+                        <div class="small" style="color:var(--color-text-secondary)">
+                            Entró el {{ j.check_in.strftime('%d/%m') }} a las {{ j.check_in.strftime('%H:%M') }}
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Filtros -->
+    <div class="card mb-4">
+        <div class="card-header">Filtros</div>
+        <div class="card-body">
+            <form method="GET" action="{{ url_for('attendance.control_presencia') }}">
+                <div class="row g-3">
+                    <div class="col-sm-6 col-md-4">
+                        <label for="worker_id" class="form-label">Trabajadora</label>
+                        <select id="worker_id" name="worker_id" class="form-select">
+                            <option value="">Todas</option>
+                            {% for w in workers %}
+                            <option value="{{ w.id }}"
+                                {{ 'selected' if filters.worker_id == w.id|string }}>{{ w.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-sm-6 col-md-4">
+                        <label for="month" class="form-label">Mes</label>
+                        <input type="month" id="month" name="month" class="form-control"
+                               value="{{ filters.month }}" required>
+                    </div>
+                    <div class="col-sm-12 col-md-4 d-flex align-items-end gap-2 flex-wrap">
+                        <button type="submit" class="btn btn-primary">Aplicar filtros</button>
+                        <a href="{{ url_for('attendance.control_presencia') }}"
+                           class="btn btn-outline-secondary">Limpiar</a>
+                        {% if filas %}
+                        <a href="{{ url_for('attendance.exportar_presencia',
+                                            worker_id=filters.worker_id, month=filters.month) }}"
+                           class="btn btn-outline-success">&darr; Exportar Excel</a>
+                        {% endif %}
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Jornadas del mes -->
+    <div class="card">
+        <div class="card-header d-flex justify-content-between align-items-center flex-wrap">
+            <span>Jornadas de {{ filters.month }}</span>
+            <span class="small" style="color:var(--color-text-secondary)">
+                {{ filas|length }} jornada{{ 's' if filas|length != 1 }} ·
+                <strong style="color:var(--color-text)">{{ total_horas }} h</strong> en total
+            </span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover mb-0 align-middle">
+                <thead>
+                    <tr>
+                        <th scope="col">Trabajadora</th>
+                        <th scope="col">Fecha</th>
+                        <th scope="col">Entrada</th>
+                        <th scope="col">Salida</th>
+                        <th scope="col">Duración</th>
+                        <th scope="col" class="hide-mobile">Observaciones</th>
+                        <th scope="col" class="text-end">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for f in filas %}
+                    <tr>
+                        <td>{{ f.reg.cleaner.name if f.reg.cleaner else '—' }}</td>
+                        <td>{{ f.reg.check_in.strftime('%d/%m/%Y') }}</td>
+                        <td><strong>{{ f.reg.check_in.strftime('%H:%M') }}</strong></td>
+                        <td>
+                            {% if f.reg.check_out %}
+                            <strong>{{ f.reg.check_out.strftime('%H:%M') }}</strong>
+                            {% elif f.dentro %}
+                            <span class="status-badge status-success">Dentro ahora</span>
+                            {% else %}
+                            <span class="status-badge status-danger">Sin cerrar</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if f.reg.check_out %}{{ f.duracion }}
+                            <span class="small" style="color:var(--color-text-secondary)">({{ f.horas }} h)</span>
+                            {% else %}<span style="color:var(--color-text-secondary)">—</span>{% endif %}
+                        </td>
+                        <td class="hide-mobile" style="font-size:.85rem;color:var(--color-text-secondary)">
+                            {% if f.reg.corrected_by %}
+                            <span class="status-badge status-warning">Corregido a mano</span>
+                            {% endif %}
+                            {{ f.reg.notes or '' }}
+                        </td>
+                        <td class="text-end text-nowrap">
+                            <button type="button" class="btn btn-sm btn-outline-primary btn-corregir"
+                                    data-id="{{ f.reg.id }}"
+                                    data-nombre="{{ f.reg.cleaner.name if f.reg.cleaner else '' }}"
+                                    data-entrada="{{ f.reg.check_in.strftime('%Y-%m-%dT%H:%M') }}"
+                                    data-salida="{{ f.reg.check_out.strftime('%Y-%m-%dT%H:%M') if f.reg.check_out else '' }}"
+                                    data-notas="{{ f.reg.notes or '' }}"
+                                    data-bs-toggle="modal" data-bs-target="#corregirModal">Corregir</button>
+                            <button type="button" class="btn btn-sm btn-outline-danger btn-borrar"
+                                    data-id="{{ f.reg.id }}"
+                                    data-nombre="{{ f.reg.cleaner.name if f.reg.cleaner else '' }}"
+                                    data-fecha="{{ f.reg.check_in.strftime('%d/%m/%Y %H:%M') }}"
+                                    data-bs-toggle="modal" data-bs-target="#borrarModal"
+                                    title="Eliminar jornada" aria-label="Eliminar jornada">
+                                <i class="bi bi-trash" aria-hidden="true"></i>
+                            </button>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="7" class="text-center py-4" style="color:var(--color-text-secondary)">
+                            No hay jornadas registradas en este mes.
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Corregir una jornada -->
+<div class="modal fade" id="corregirModal" tabindex="-1" aria-labelledby="corregirModalLabel" aria-modal="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form method="POST" action="{{ url_for('attendance.corregir_presencia') }}">
+            <div class="modal-content" style="border-radius:var(--radius-lg);border:1px solid var(--color-border)">
+                <div class="modal-header" style="border-color:var(--color-border)!important">
+                    <h5 class="modal-title" id="corregirModalLabel">Corregir jornada</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" name="id" id="corregir-id">
+                    <p class="mb-3" style="color:var(--color-text-secondary)">
+                        Jornada de <strong id="corregir-nombre" style="color:var(--color-text)"></strong>.
+                        Deja la salida en blanco si todavía está dentro.
+                    </p>
+                    <div class="mb-3">
+                        <label for="corregir-entrada" class="form-label">Entrada</label>
+                        <input type="datetime-local" class="form-control" id="corregir-entrada"
+                               name="check_in" required>
+                    </div>
+                    <div class="mb-3">
+                        <label for="corregir-salida" class="form-label">Salida</label>
+                        <input type="datetime-local" class="form-control" id="corregir-salida"
+                               name="check_out">
+                    </div>
+                    <div>
+                        <label for="corregir-notas" class="form-label">
+                            Motivo
+                            <small class="text-body-secondary">— por qué se corrige. Queda guardado.</small>
+                        </label>
+                        <input type="text" class="form-control" id="corregir-notas" name="notes"
+                               maxlength="300" placeholder="Olvidó fichar la salida; salió a las 15:00.">
+                    </div>
+                </div>
+                <div class="modal-footer" style="border-color:var(--color-border)!important">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary">Guardar</button>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Anadir una jornada a mano -->
+<div class="modal fade" id="altaModal" tabindex="-1" aria-labelledby="altaModalLabel" aria-modal="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form method="POST" action="{{ url_for('attendance.alta_presencia') }}">
+            <div class="modal-content" style="border-radius:var(--radius-lg);border:1px solid var(--color-border)">
+                <div class="modal-header" style="border-color:var(--color-border)!important">
+                    <h5 class="modal-title" id="altaModalLabel">Añadir jornada</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-3" style="color:var(--color-text-secondary)">
+                        Para quien no pudo fichar: sin móvil, sin cobertura o con la aplicación cerrada.
+                    </p>
+                    <div class="mb-3">
+                        <label for="alta-cleaner" class="form-label">Trabajadora</label>
+                        <select class="form-select" id="alta-cleaner" name="cleaner_id" required>
+                            <option value="">Seleccionar...</option>
+                            {% for w in workers %}
+                            <option value="{{ w.id }}">{{ w.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label for="alta-entrada" class="form-label">Entrada</label>
+                        <input type="datetime-local" class="form-control" id="alta-entrada"
+                               name="check_in" required>
+                    </div>
+                    <div class="mb-3">
+                        <label for="alta-salida" class="form-label">Salida</label>
+                        <input type="datetime-local" class="form-control" id="alta-salida" name="check_out">
+                    </div>
+                    <div>
+                        <label for="alta-notas" class="form-label">
+                            Motivo
+                            <small class="text-body-secondary">— por qué se añade a mano.</small>
+                        </label>
+                        <input type="text" class="form-control" id="alta-notas" name="notes"
+                               maxlength="300" placeholder="Sin móvil ese día.">
+                    </div>
+                </div>
+                <div class="modal-footer" style="border-color:var(--color-border)!important">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary">Añadir</button>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Eliminar -->
+<div class="modal fade" id="borrarModal" tabindex="-1" aria-labelledby="borrarModalLabel" aria-modal="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form method="POST" action="{{ url_for('attendance.eliminar_presencia') }}">
+            <input type="hidden" name="id" id="borrar-id">
+            <div class="modal-content" style="border-radius:var(--radius-lg);border:1px solid var(--color-border)">
+                <div class="modal-header" style="border-color:var(--color-border)!important">
+                    <h5 class="modal-title" id="borrarModalLabel">Eliminar jornada</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body">
+                    Se eliminará la jornada de <strong id="borrar-nombre"></strong>
+                    del <strong id="borrar-fecha"></strong>.<br>
+                    <small class="text-body-secondary">
+                        Queda constancia en el registro de auditoría. Si la jornada existió,
+                        es mejor corregir las horas que borrarla.
+                    </small>
+                </div>
+                <div class="modal-footer" style="border-color:var(--color-border)!important">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-danger">Eliminar</button>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    // Un solo modal de correccion para todas las filas: se rellena con los
+    // `data-` del boton que lo abre.
+    document.querySelectorAll('.btn-corregir').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            document.getElementById('corregir-id').value = btn.dataset.id;
+            document.getElementById('corregir-nombre').textContent = btn.dataset.nombre;
+            document.getElementById('corregir-entrada').value = btn.dataset.entrada;
+            document.getElementById('corregir-salida').value = btn.dataset.salida;
+            document.getElementById('corregir-notas').value = btn.dataset.notas;
+        });
+    });
+    document.querySelectorAll('.btn-borrar').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            document.getElementById('borrar-nombre').textContent = btn.dataset.nombre;
+            document.getElementById('borrar-fecha').textContent = btn.dataset.fecha;
+            document.getElementById('borrar-id').value = btn.dataset.id;
+        });
+    });
+</script>
+{% endblock %}

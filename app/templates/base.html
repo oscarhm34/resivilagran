@@ -511,14 +511,15 @@
                         </ul>
                     </li>
                     <li class="nav-item dropdown">
-                        <a class="nav-link dropdown-toggle {% if request.endpoint in ('admin_bp.registros_limpieza','residents.registros_atencion','admin_bp.ultima_limpieza','residents.fichajes_trabajador','residents.control_diario') %}active{% endif %}"
+                        <a class="nav-link dropdown-toggle {% if request.endpoint in ('admin_bp.registros_limpieza','residents.registros_atencion','admin_bp.ultima_limpieza','residents.fichajes_trabajador','residents.control_diario','attendance.control_presencia') %}active{% endif %}"
                            href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
                             <i class="bi bi-journal-text me-1" aria-hidden="true"></i>Registros
                         </a>
                         <ul class="dropdown-menu shadow-sm" style="border-color:var(--color-border);border-radius:var(--radius-md)">
                             <li><a class="dropdown-item" href="{{ url_for('admin_bp.registros_limpieza') }}"><i class="bi bi-droplet me-1" aria-hidden="true"></i>Limpiezas</a></li>
                             <li><a class="dropdown-item" href="{{ url_for('residents.registros_atencion') }}"><i class="bi bi-heart-pulse me-1" aria-hidden="true"></i>Atenciones</a></li>
-                            <li><a class="dropdown-item" href="{{ url_for('residents.fichajes_trabajador') }}"><i class="bi bi-clipboard-check me-1" aria-hidden="true"></i>Fichajes por trabajador</a></li>
+                            <li><a class="dropdown-item" href="{{ url_for('attendance.control_presencia') }}"><i class="bi bi-stopwatch me-1" aria-hidden="true"></i>Control de presencia</a></li>
+                            <li><a class="dropdown-item" href="{{ url_for('residents.fichajes_trabajador') }}"><i class="bi bi-clipboard-check me-1" aria-hidden="true"></i>Actividad por trabajador</a></li>
                             <li><a class="dropdown-item" href="{{ url_for('residents.control_diario') }}"><i class="bi bi-printer me-1" aria-hidden="true"></i>Control diario</a></li>
                             <li><hr class="dropdown-divider"></li>
                             <li><a class="dropdown-item" href="{{ url_for('admin_bp.ultima_limpieza') }}"><i class="bi bi-clock-history me-1" aria-hidden="true"></i>Última limpieza</a></li>

@@ -784,6 +784,77 @@ class ShiftCoverageRequirement(db.Model):
     __table_args__ = (db.UniqueConstraint('shift_type_id', 'day_type', name='uq_coverage_shift_day'),)
 
 
+# ── CONTROL DE PRESENCIA ─────────────────────────────────────────────────────
+
+class AttendanceRecord(db.Model):
+    """Una jornada: a que hora entro y a que hora salio.
+
+    La aplicacion sabia que se habia hecho —cada atencion y cada limpieza con su
+    hora— pero no cuando habia estado cada una en la casa. Las horas de jornada
+    se llevaban fuera del sistema.
+
+    Es un documento laboral, asi que **no se cierra solo nunca**: un registro sin
+    `check_out` es o alguien que esta dentro ahora, o una salida que se olvido.
+    El panel distingue las dos por la fecha, y la segunda se corrige a mano con
+    la hora real. Inventar una hora de salida que nadie ha fichado seria peor que
+    dejar la fila abierta.
+    """
+    __tablename__ = 'attendance_record'
+    id = db.Column(db.Integer, primary_key=True)
+    cleaner_id = db.Column(db.Integer, db.ForeignKey('cleaner.id'),
+                           nullable=False, index=True)
+    check_in = db.Column(db.DateTime, nullable=False, index=True)
+    check_out = db.Column(db.DateTime, nullable=True)
+    # Con que movil se ficho cada punta. Ver el comentario de
+    # CleaningRecord.device_id: el telefono se apunta, no se exige.
+    device_in_id = db.Column(db.Integer,
+                             db.ForeignKey('worker_device.id', name='fk_attendance_device_in',
+                                           ondelete='SET NULL'),
+                             nullable=True, index=True)
+    device_out_id = db.Column(db.Integer,
+                              db.ForeignKey('worker_device.id', name='fk_attendance_device_out',
+                                            ondelete='SET NULL'),
+                              nullable=True, index=True)
+    # El motivo que escribe coordinacion al corregir o al dar de alta una
+    # jornada a mano. Lo que ficha el movil no lleva nota.
+    notes = db.Column(db.Text, nullable=True)
+    # La marca visible de que esta fila la ha tocado una persona. El detalle va
+    # ademas a `log_audit`, pero en un registro de horas saber que una hora la
+    # escribio coordinacion y no el movil no puede estar solo en el log: sale
+    # tambien en la pantalla y en el Excel.
+    corrected_by = db.Column(db.Integer,
+                             db.ForeignKey('cleaner.id', name='fk_attendance_corrected_by'),
+                             nullable=True)
+    corrected_at = db.Column(db.DateTime, nullable=True)
+
+    cleaner = db.relationship('Cleaner', foreign_keys=[cleaner_id],
+                              backref=db.backref('attendance_records', lazy=True))
+    corrector = db.relationship('Cleaner', foreign_keys=[corrected_by])
+    device_in = db.relationship('WorkerDevice', foreign_keys=[device_in_id])
+    device_out = db.relationship('WorkerDevice', foreign_keys=[device_out_id])
+
+    # El listado del panel es siempre "esta persona, este mes".
+    __table_args__ = (db.Index('ix_attendance_cleaner_check_in', 'cleaner_id', 'check_in'),)
+
+    def calculate_duration(self) -> float | None:
+        """Segundos de jornada, o None si todavia no ha fichado la salida."""
+        if self.check_in and self.check_out:
+            return (self.check_out - self.check_in).total_seconds()
+        return None
+
+    @classmethod
+    def abierto_de(cls, cleaner_id: int):
+        """La jornada sin cerrar de esta persona, si la hay.
+
+        Una abierta por persona es la regla, y se garantiza aqui y en el
+        endpoint: un indice unico parcial no es portable entre SQLite y
+        PostgreSQL. Se devuelve la mas reciente para que un arrastre antiguo no
+        tape la de hoy.
+        """
+        return cls.query.filter_by(cleaner_id=cleaner_id, check_out=None)\
+                        .order_by(cls.check_in.desc()).first()
+
+
 # ── RUTAS DE LIMPIEZA ────────────────────────────────────────────────────────
 
 class CleaningZoneAssignment(db.Model):
