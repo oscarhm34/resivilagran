@@ -1081,6 +1081,84 @@ def _check_single_session_conflict(worker_id):
     )
 
 
+# ── Control de presencia ─────────────────────────────────────────────────────
+
+JORNADA_MAXIMA_HORAS = 24
+
+
+def _cerrar_jornadas_vencidas() -> int:
+    """Cierra las jornadas de mas de 24 h con la hora de su ultimo registro.
+
+    Una jornada que lleva mas de un dia abierta no es nadie dentro de la casa:
+    es una salida que no se ficho. Dejarla abierta para siempre tiene dos
+    costes: en el panel tapa a quien de verdad esta dentro, y en el movil la
+    trabajadora no vuelve a ver la pantalla de fichar —tiene una jornada
+    abierta— asi que ya no puede registrar la entrada de hoy.
+
+    La hora de salida **no se inventa**: se usa la de su **ultimo registro
+    terminado** de esa jornada (atencion o limpieza, el que sea mas tarde). Es
+    una hora real, la ultima que consta que estaba trabajando. Si ese dia no
+    registro nada, no hay de donde tirar y la jornada **se queda abierta** para
+    corregirla a mano: eso es el unico caso en que de verdad no hay dato.
+
+    Tambien se cuentan las limpiezas y no solo las atenciones: quien tiene rol
+    de limpieza no registra atenciones nunca, y con solo atenciones la regla no
+    le serviria jamas.
+
+    La fila queda marcada como tocada por el sistema (`corrected_at` puesto y
+    `corrected_by` vacio, que es lo que distingue esto de una correccion de
+    coordinacion) y con el motivo en `notes`.
+
+    Devuelve cuantas ha cerrado. **No hace commit**: lo hace quien llama,
+    dentro de su propia transaccion.
+    """
+    from .models import AttendanceRecord
+
+    corte = datetime.now() - timedelta(hours=JORNADA_MAXIMA_HORAS)
+    vencidas = AttendanceRecord.query.filter(
+        AttendanceRecord.check_out.is_(None),
+        AttendanceRecord.check_in < corte,
+    ).all()
+
+    cerradas = 0
+    for jornada in vencidas:
+        ultima = _ultimo_registro_terminado(jornada.cleaner_id, jornada.check_in)
+        if not ultima:
+            continue
+        jornada.check_out = ultima
+        jornada.corrected_at = datetime.now()
+        # Texto visible en el panel y en el Excel, asi que va con tildes.
+        jornada.notes = ('Cierre automático: la jornada pasó de 24 h sin fichar '
+                         'la salida. Se usa la hora de su último registro de ese '
+                         f'día ({ultima.strftime("%d/%m/%Y %H:%M")}).')
+        log_audit('update', 'attendance_record', jornada.id,
+                  {'cierre_automatico': True,
+                   'entrada': jornada.check_in.strftime('%d/%m/%Y %H:%M'),
+                   'salida': ultima.strftime('%d/%m/%Y %H:%M')})
+        cerradas += 1
+    return cerradas
+
+
+def _ultimo_registro_terminado(cleaner_id: int, desde: datetime):
+    """Fin del ultimo trabajo cerrado de esa persona despues de `desde`.
+
+    Solo cuenta lo que esta **terminado**: de una sesion todavia abierta no se
+    sabe a que hora acabo, que es justo lo que hay que averiguar.
+    """
+    ultima_atencion = db.session.query(db.func.max(CareRecord.end_time)).filter(
+        CareRecord.worker_id == cleaner_id,
+        CareRecord.end_time.isnot(None),
+        CareRecord.end_time > desde,
+    ).scalar()
+    ultima_limpieza = db.session.query(db.func.max(CleaningRecord.end_time)).filter(
+        CleaningRecord.cleaner_id == cleaner_id,
+        CleaningRecord.end_time.isnot(None),
+        CleaningRecord.end_time > desde,
+    ).scalar()
+    candidatas = [h for h in (ultima_atencion, ultima_limpieza) if h]
+    return max(candidatas) if candidatas else None
+
+
 # ── Cleaning helpers ─────────────────────────────────────────────────────────
 
 def _checklist_de_zona(room) -> list:

@@ -696,7 +696,7 @@
                 <button class="btn-logout" id="btn-refresh" onclick="refreshAll()" style="background:var(--green-lt);color:var(--green)" title="Actualizar">↻</button>
                 <button class="btn-logout" id="avisos-home-card" title="Avisos y sonido" aria-label="Avisos y sonido">🔔</button>
                 <button class="btn-logout" id="btn-idioma" title="Idioma" aria-label="Idioma">🌐</button>
-                <button class="btn-logout" id="btn-logout" onclick="doLogout()">Cerrar sesión</button>
+                <button class="btn-logout" id="btn-logout" onclick="pedirCierreDeSesion()">Cerrar sesión</button>
             </div>
         </div>
 
@@ -1862,6 +1862,32 @@
         </div>
     </dialog>
 
+    <!-- Cerrar sesion con la jornada abierta. No se ficha la salida sin
+         preguntar: cambiar de movil o quedarse sin bateria no es irse a casa. -->
+    <dialog id="logout-dialog" style="border-radius:18px;border:none;padding:0;max-width:330px;width:90%;box-shadow:0 10px 40px rgba(0,0,0,.3);background:var(--surface)">
+        <div style="padding:24px">
+            <p style="font-weight:700;font-size:16px;font-family:'Outfit',system-ui,sans-serif;margin:0 0 6px">¿Has terminado tu jornada?</p>
+            <p style="color:var(--text-2);font-size:14px;margin:0 0 20px">
+                Tienes la entrada registrada. Si te vas a casa, ficha la salida;
+                si solo cambias de móvil, cierra sesión sin fichar.
+            </p>
+            <div style="display:flex;flex-direction:column;gap:10px">
+                <button id="logout-con-salida" class="btn-cam primary"
+                        style="width:100%;min-height:52px;background:var(--green);color:#fff;font-size:15px">
+                    Fichar salida y cerrar sesión
+                </button>
+                <button id="logout-sin-salida"
+                        style="width:100%;min-height:48px;border-radius:14px;border:1.5px solid var(--border);background:none;font-size:15px;font-weight:600;cursor:pointer;font-family:inherit;color:var(--text)">
+                    Cerrar sesión sin fichar
+                </button>
+                <button id="logout-cancelar"
+                        style="width:100%;min-height:44px;border:none;background:none;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit;color:var(--text-2)">
+                    Cancelar
+                </button>
+            </div>
+        </div>
+    </dialog>
+
     <!-- Idioma de la webapp -->
     <dialog id="lang-dialog" style="border:none;border-radius:20px;padding:0;max-width:340px;width:90vw;background:var(--surface);box-shadow:0 20px 60px rgba(0,0,0,.3)">
         <div style="padding:24px">
@@ -2354,7 +2380,7 @@ function doLogout() {
     try { $('chat-dialog').style.display = 'none'; } catch(e) {}
     show('screen-login');
 }
-$('btn-logout').addEventListener('click', doLogout);
+
 
 // Refresh JWT token every 6 hours to prevent expiration
 async function refreshToken() {
@@ -2471,7 +2497,7 @@ function showMandatoryTrainingBlock(pill) {
         + '<div style="font-size:12px;color:var(--text-2);margin-top:8px">' + pill.question_count + ' preguntas</div>'
         + '</div>'
         + '<button id="btn-start-mandatory" style="background:var(--blue);color:#fff;border:none;border-radius:14px;padding:16px 40px;font-size:16px;font-weight:700;cursor:pointer;font-family:Outfit,system-ui,sans-serif">Comenzar formación</button>'
-        + '<div style="margin-top:16px"><button class="btn-logout" onclick="doLogout()">Cerrar sesión</button></div>'
+        + '<div style="margin-top:16px"><button class="btn-logout" onclick="pedirCierreDeSesion()">Cerrar sesión</button></div>'
         + '</div>';
     show('screen-home');
     document.getElementById('btn-start-mandatory').addEventListener('click', function() {
@@ -2576,9 +2602,10 @@ async function ficharSalida() {
     if (ok) {
         S.presencia = null;
         toast(t('Salida registrada. Jornada de {0}.', [data.duration_display || '']));
-        // Vuelve a pedir el fichaje: quien hace partido entra otra vez por la
-        // tarde, y eso es una jornada nueva.
-        mostrarFichajeEntrada();
+        // Fichar la salida es acabar: se cierra la sesion. En un movil
+        // compartido, la siguiente no puede encontrarse la sesion de la
+        // anterior abierta. Se espera a que lea cuanto ha trabajado.
+        setTimeout(doLogout, 2200);
         return;
     }
     // Lo importante del rechazo por trabajo abierto es QUE le falta por cerrar,
@@ -2590,12 +2617,30 @@ async function ficharSalida() {
     }
 }
 
+// Cerrar sesion con la jornada abierta pregunta primero. Fichar la salida sin
+// avisar seria peor: cambiar de movil, dejarselo a una compañera o quedarse sin
+// bateria no es irse a casa, y una salida de mas en un registro de horas no se
+// nota hasta que alguien cuadra la nomina.
+function pedirCierreDeSesion() {
+    if (!S.presencia) { doLogout(); return; }
+    $('logout-dialog').showModal();
+}
+
 $('btn-presence-in').addEventListener('click', ficharEntrada);
 $('btn-presence-out').addEventListener('click', pedirSalida);
 $('salida-dialog-no').addEventListener('click', () => $('salida-dialog').close());
 $('salida-dialog-yes').addEventListener('click', () => {
     $('salida-dialog').close();
     ficharSalida();
+});
+$('logout-cancelar').addEventListener('click', () => $('logout-dialog').close());
+$('logout-sin-salida').addEventListener('click', () => {
+    $('logout-dialog').close();
+    doLogout();
+});
+$('logout-con-salida').addEventListener('click', () => {
+    $('logout-dialog').close();
+    ficharSalida();          // si sale bien, ya cierra la sesion sola
 });
 
 

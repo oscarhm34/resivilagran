@@ -23,7 +23,7 @@ from ..utils import (admin_required, _format_duration,
                      _safe_commit, _safe_flush, log_audit, log_auth,
                      validar_contrasena, volver_atras,
                      APP_LANGUAGES, _ultimo_movil_por_trabajadora,
-                     _movil_de_cada_conectada)
+                     _movil_de_cada_conectada, _cerrar_jornadas_vencidas)
 
 bp = Blueprint('admin_bp', __name__)
 
@@ -89,6 +89,15 @@ def admin_logout():
 @bp.route('/')
 @admin_required
 def index():
+    # Las jornadas de presencia vencidas, ANTES de cerrar las sesiones colgadas
+    # y no despues: el bloque de abajo pone `end_time` al corte de las 24 h, y
+    # si se ejecutara primero, la jornada heredaria esa hora sintetica en lugar
+    # de la hora real de su ultima atencion, que es justo lo que se busca.
+    if _cerrar_jornadas_vencidas():
+        ok, error = _safe_commit('Error al cerrar las jornadas vencidas')
+        if not ok:
+            app.logger.error('No se pudieron cerrar las jornadas vencidas: %s', error)
+
     # Auto-close stale sessions older than 24 hours
     stale_cutoff = datetime.now() - timedelta(hours=24)
     stale_cleanings = CleaningRecord.query.filter(

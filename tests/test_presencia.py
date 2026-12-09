@@ -19,7 +19,9 @@ from datetime import datetime, timedelta
 import pytest
 from flask_jwt_extended import create_access_token
 
-from app.models import (AttendanceRecord, AuditLog, CareRecord, Resident)
+from app.models import (AttendanceRecord, AuditLog, CareRecord, CleaningRecord,
+                        Resident)
+from app.utils import _cerrar_jornadas_vencidas
 
 
 @pytest.fixture
@@ -40,6 +42,14 @@ def otra_headers(db, app):
     with app.app_context():
         token = create_access_token(identity=otra.username)
     return {'Authorization': f'Bearer {token}'}, otra
+
+
+@pytest.fixture
+def residente_simple(db):
+    r = Resident(name='Josefa Ruiz', nfc_code='RES-PRE-9', active=True)
+    db.session.add(r)
+    db.session.commit()
+    return r
 
 
 def _jornada(db, cleaner_id, entrada, salida=None):
@@ -332,6 +342,183 @@ def test_exportar_devuelve_un_excel(auth_client, db, cleaner_user):
 
     assert res.status_code == 200
     assert 'spreadsheetml' in res.headers['Content-Type']
+
+
+# ── La jornada que pasa de 24 h ──────────────────────────────────────────────
+#
+# Una jornada que lleva más de un día abierta no es nadie dentro de la casa: es
+# una salida que no se fichó. La hora no se inventa —se usa la del último
+# registro terminado de esa jornada, que es la última que consta que estaba
+# trabajando— y si ese día no registró nada, se queda abierta.
+
+def test_la_jornada_vencida_se_cierra_con_su_ultima_atencion(
+        db, cleaner_user, residente_simple):
+    entrada = datetime.now() - timedelta(days=2)
+    fin_atencion = entrada + timedelta(hours=7)
+    reg = _jornada(db, cleaner_user.id, entrada)
+    db.session.add(CareRecord(worker_id=cleaner_user.id,
+                              resident_id=residente_simple.id,
+                              start_time=fin_atencion - timedelta(minutes=20),
+                              end_time=fin_atencion))
+    db.session.commit()
+
+    assert _cerrar_jornadas_vencidas() == 1
+    db.session.commit()
+
+    db.session.refresh(reg)
+    assert reg.check_out == fin_atencion
+    # Marcada como tocada por el sistema, no por una persona.
+    assert reg.corrected_at is not None
+    assert reg.corrected_by is None
+    assert 'Cierre automático' in reg.notes
+
+
+def test_si_lo_ultimo_es_una_limpieza_vale_la_limpieza(db, cleaner_user, room):
+    """Quien tiene rol de limpieza no registra atenciones nunca."""
+    entrada = datetime.now() - timedelta(days=2)
+    fin_limpieza = entrada + timedelta(hours=6)
+    reg = _jornada(db, cleaner_user.id, entrada)
+    db.session.add(CleaningRecord(cleaner_id=cleaner_user.id, room_id=room.id,
+                                  start_time=fin_limpieza - timedelta(minutes=30),
+                                  end_time=fin_limpieza))
+    db.session.commit()
+
+    _cerrar_jornadas_vencidas()
+    db.session.commit()
+
+    db.session.refresh(reg)
+    assert reg.check_out == fin_limpieza
+
+
+def test_manda_el_registro_mas_tardio_de_los_dos(
+        db, cleaner_user, room, residente_simple):
+    entrada = datetime.now() - timedelta(days=2)
+    reg = _jornada(db, cleaner_user.id, entrada)
+    db.session.add(CleaningRecord(cleaner_id=cleaner_user.id, room_id=room.id,
+                                  start_time=entrada + timedelta(hours=1),
+                                  end_time=entrada + timedelta(hours=2)))
+    ultima = entrada + timedelta(hours=8)
+    db.session.add(CareRecord(worker_id=cleaner_user.id,
+                              resident_id=residente_simple.id,
+                              start_time=ultima - timedelta(minutes=15),
+                              end_time=ultima))
+    db.session.commit()
+
+    _cerrar_jornadas_vencidas()
+    db.session.commit()
+
+    db.session.refresh(reg)
+    assert reg.check_out == ultima
+
+
+def test_sin_ningun_registro_la_jornada_se_queda_abierta(db, cleaner_user):
+    """No hay hora real de la que tirar: inventarla sería lo peor."""
+    reg = _jornada(db, cleaner_user.id, datetime.now() - timedelta(days=3))
+
+    assert _cerrar_jornadas_vencidas() == 0
+    db.session.commit()
+
+    db.session.refresh(reg)
+    assert reg.check_out is None
+
+
+def test_una_sesion_todavia_abierta_no_sirve_de_hora_de_salida(
+        db, cleaner_user, residente_simple):
+    """De una atención sin cerrar no se sabe a qué hora acabó."""
+    entrada = datetime.now() - timedelta(days=2)
+    reg = _jornada(db, cleaner_user.id, entrada)
+    db.session.add(CareRecord(worker_id=cleaner_user.id,
+                              resident_id=residente_simple.id,
+                              start_time=entrada + timedelta(hours=3),
+                              end_time=None))
+    db.session.commit()
+
+    assert _cerrar_jornadas_vencidas() == 0
+    db.session.commit()
+    db.session.refresh(reg)
+    assert reg.check_out is None
+
+
+def test_no_se_usa_un_registro_anterior_a_la_entrada(
+        db, cleaner_user, residente_simple):
+    """Lo de la jornada de antes no dice nada de esta."""
+    antiguo = datetime.now() - timedelta(days=5)
+    db.session.add(CareRecord(worker_id=cleaner_user.id,
+                              resident_id=residente_simple.id,
+                              start_time=antiguo,
+                              end_time=antiguo + timedelta(hours=1)))
+    db.session.commit()
+    reg = _jornada(db, cleaner_user.id, datetime.now() - timedelta(days=2))
+
+    assert _cerrar_jornadas_vencidas() == 0
+    db.session.commit()
+    db.session.refresh(reg)
+    assert reg.check_out is None
+
+
+def test_una_jornada_de_hoy_no_se_toca(db, cleaner_user, residente_simple):
+    reg = _jornada(db, cleaner_user.id, datetime.now() - timedelta(hours=3))
+    db.session.add(CareRecord(worker_id=cleaner_user.id,
+                              resident_id=residente_simple.id,
+                              start_time=datetime.now() - timedelta(hours=1),
+                              end_time=datetime.now() - timedelta(minutes=40)))
+    db.session.commit()
+
+    assert _cerrar_jornadas_vencidas() == 0
+    db.session.commit()
+    db.session.refresh(reg)
+    assert reg.check_out is None
+
+
+def test_al_abrir_la_webapp_la_jornada_vencida_ya_no_estorba(
+        client, db, cleaner_user, worker_headers, residente_simple):
+    """Con una jornada antigua abierta no volvía a salir la pantalla de fichar."""
+    entrada = datetime.now() - timedelta(days=2)
+    db.session.add(CareRecord(worker_id=cleaner_user.id,
+                              resident_id=residente_simple.id,
+                              start_time=entrada + timedelta(hours=5),
+                              end_time=entrada + timedelta(hours=6)))
+    db.session.commit()
+    _jornada(db, cleaner_user.id, entrada)
+
+    res = client.get('/api/worker/attendance', headers=worker_headers)
+
+    assert res.get_json()['abierto'] is None     # la vieja ya está cerrada
+    # Y ahora sí puede fichar la entrada de hoy.
+    assert client.post('/api/worker/attendance/in', headers=worker_headers,
+                       json={'worker_id': cleaner_user.id}).status_code == 200
+
+
+def test_el_panel_cierra_las_vencidas_al_abrirse(
+        auth_client, db, cleaner_user, residente_simple):
+    entrada = datetime.now() - timedelta(days=2)
+    fin = entrada + timedelta(hours=7)
+    reg = _jornada(db, cleaner_user.id, entrada)
+    db.session.add(CareRecord(worker_id=cleaner_user.id,
+                              resident_id=residente_simple.id,
+                              start_time=fin - timedelta(minutes=10), end_time=fin))
+    db.session.commit()
+
+    auth_client.get('/')
+
+    db.session.refresh(reg)
+    assert reg.check_out == fin
+
+
+def test_el_cierre_automatico_sale_distinguido_del_manual(
+        auth_client, db, cleaner_user, residente_simple):
+    entrada = datetime.now() - timedelta(days=2)
+    fin = entrada + timedelta(hours=7)
+    _jornada(db, cleaner_user.id, entrada)
+    db.session.add(CareRecord(worker_id=cleaner_user.id,
+                              resident_id=residente_simple.id,
+                              start_time=fin - timedelta(minutes=10), end_time=fin))
+    db.session.commit()
+
+    html = auth_client.get('/presencia').get_data(as_text=True)
+
+    assert 'Cerrada automáticamente' in html
+    assert 'Corregido a mano' not in html
 
 
 # ── El modelo ────────────────────────────────────────────────────────────────

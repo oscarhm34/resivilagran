@@ -2386,6 +2386,14 @@
                 <li>Fichada la entrada, en el inicio le queda arriba una tarjeta verde: <strong>"Dentro desde
                     las 07:02"</strong> con el tiempo que lleva, y el boton <strong>"Registrar salida"</strong>.</li>
                 <li>La salida pide confirmacion y dice cuanto lleva, para que nadie la ficha sin querer.</li>
+                <li><strong>Fichar la salida cierra la sesion.</strong> Fichar la salida es acabar, y en un
+                    movil compartido la siguiente no puede encontrarse la sesion de la anterior abierta. Ve
+                    cuanto ha trabajado y la aplicacion vuelve a la pantalla de entrar.</li>
+                <li><strong>Si pulsa "Cerrar sesion" con la jornada abierta, se le pregunta</strong> y elige:
+                    <strong>fichar la salida y cerrar sesion</strong> (se va a casa) o <strong>cerrar sesion
+                    sin fichar</strong> (cambia de movil, le deja el telefono a una compañera, se queda sin
+                    bateria). Fichar la salida sin preguntar seria peor: una salida de mas en un registro de
+                    horas no se nota hasta que alguien cuadra la nomina.</li>
                 <li><strong>No puede fichar la salida si tiene una atencion o una limpieza sin cerrar</strong>:
                     le dice cual es. Si no, ese registro quedaria abierto para siempre y, encima, fuera de su
                     jornada.</li>
@@ -2418,6 +2426,17 @@
             <p>Es a proposito. Un fichaje es un documento laboral: una hora de salida que nadie ha fichado no
                vale para justificar horas, y si algun dia hay una discrepancia, esa hora inventada seria la
                que consta.</p>
+            <p><strong>Pasadas 24 horas si se cierra sola</strong>, pero <strong>sin inventarse la hora</strong>:
+               se usa la de su <strong>ultimo registro de esa jornada</strong> —la ultima atencion o limpieza
+               que termino—, que es la ultima hora real que consta que estaba trabajando. La fila sale marcada
+               como <strong>"Cerrada automaticamente"</strong>, distinta de un "Corregido a mano", y dice de
+               que hora se ha tirado; en el Excel va en su propia columna. Se puede corregir igual.</p>
+            <p>Si ese dia <strong>no registro nada</strong>, no hay ninguna hora real de la que tirar y la
+               jornada <strong>se queda abierta</strong> para corregirla a mano. Ese es el unico caso en que de
+               verdad no hay dato.</p>
+            <p>Esto pasa al abrir el panel o la pagina de presencia, y tambien cuando la trabajadora abre la
+               webapp: <strong>con una jornada antigua abierta no le volvia a salir la pantalla de fichar</strong>
+               y no podia registrar la entrada de hoy.</p>
 
             <h6 class="mt-3">Lo que el fichaje NO hace</h6>
             <ul>
@@ -2427,7 +2446,9 @@
                     pantallas.</li>
                 <li><strong>No pide foto.</strong> Queda registrado quien ficha, desde que movil y a que hora;
                     la entrada es de un toque.</li>
-                <li><strong>No se cierra solo nunca</strong>, ni a las doce horas ni al apagar el movil.</li>
+                <li><strong>No se cierra al apagar el movil ni al cerrar sesion sin fichar</strong>, y no
+                    hay ningun cierre por horas "a bulto": lo unico que cierra una jornada sola es la regla de
+                    las 24 h de arriba, y usa una hora real, no un tope.</li>
             </ul>
         </div>
     </div>
@@ -2482,6 +2503,8 @@
                     <tr><th>Fecha</th><th>Cambio</th></tr>
                 </thead>
                 <tbody>
+                    <tr><td>09/12</td><td><strong>Fichar la salida cierra la sesion, y cerrar sesion pregunta:</strong> fichar la salida es acabar, asi que la aplicacion vuelve a la pantalla de entrar —en un movil compartido, la siguiente no puede encontrarse la sesion de la anterior—. Y al reves: si pulsa <strong>Cerrar sesion</strong> con la jornada abierta, se le pregunta si quiere <strong>fichar la salida y cerrar sesion</strong> o <strong>cerrar sesion sin fichar</strong>, que es lo que hace falta cuando solo cambia de movil o le deja el telefono a una compañera.</td></tr>
+                    <tr><td>09/12</td><td><strong>Una jornada de mas de 24 h se cierra con la hora de su ultima atencion:</strong> hasta ahora una salida olvidada se quedaba abierta para siempre, tapaba en el panel a quien de verdad estaba dentro y, en el movil, <strong>impedia a esa trabajadora fichar la entrada de hoy</strong>. Ahora, pasadas 24 horas, se cierra sola con la hora de su <strong>ultimo registro de ese dia</strong> —la ultima atencion o limpieza que termino—: una hora real, no un tope inventado. La fila sale marcada como <strong>"Cerrada automaticamente"</strong>, se distingue de un "Corregido a mano" y se puede corregir igual. Si ese dia no registro nada, se queda abierta: ahi de verdad no hay ningun dato del que tirar.</td></tr>
                     <tr><td>02/12</td><td><strong>Control de presencia: se ficha la entrada y la salida:</strong> la aplicacion sabia que se habia hecho, pero no cuando habia estado cada una en la casa; las horas de jornada se llevaban aparte. Ahora, al entrar en la webapp, la trabajadora se encuentra <strong>una sola pantalla</strong>: "Registrar entrada", y hasta que no ficha no puede hacer nada mas. Luego le queda en el inicio una tarjeta con el tiempo que lleva dentro y el boton de <strong>"Registrar salida"</strong>, que no la deja salir con una atencion o una limpieza sin cerrar. En el panel, <strong>Registros &rarr; Control de presencia</strong> ensena <strong>quien esta dentro ahora mismo</strong>, las jornadas del mes con su total de horas, y deja <strong>corregir</strong> una hora o <strong>anadir</strong> una jornada a mano, con el motivo. Una salida que se olvida fichar <strong>no se inventa</strong>: la jornada se queda marcada como SIN CERRAR para corregirla con la hora real. El fichaje <strong>no</strong> se compara con el cuadrante y <strong>no</strong> pide foto.</td></tr>
                     <tr><td>02/12</td><td><strong>"Fichajes por trabajador" pasa a llamarse "Actividad por trabajador":</strong> ese informe nunca fueron horas de jornada —ensena los inicios y fines de atenciones y limpiezas— y el nombre se confundia con el fichaje de verdad, que es el nuevo Control de presencia. Es el mismo informe, con el mismo contenido y en el mismo sitio.</td></tr>
                     <tr><td>01/12</td><td><strong>A cada hora, solo las atenciones de esa hora:</strong> al finalizar una atencion, el movil ofrece ahora unicamente los tipos cuyo <strong>horario</strong> cubre la hora en que la atencion empezo, mas los que no tienen horario puesto. Antes salia la lista entera —levantar, acostar, ducha, WC— a cualquier hora del dia, y el tipo correcto habia que buscarlo entre quince que no tocaban. Las atenciones de otra hora no desaparecen: el boton <strong>"Ver todas las atenciones"</strong>, al final de la lista, las despliega para registrar una excepcion. Si a esa hora no toca ninguna de las que tienen horario, la lista se abre entera con un aviso. El horario de cada tipo se pone en <strong>Residentes &rarr; Tipos de atencion</strong>; los tipos sin horario siguen saliendo siempre.</td></tr>

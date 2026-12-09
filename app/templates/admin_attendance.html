@@ -154,8 +154,14 @@
                             {% else %}<span style="color:var(--color-text-secondary)">—</span>{% endif %}
                         </td>
                         <td class="hide-mobile" style="font-size:.85rem;color:var(--color-text-secondary)">
+                            {# `corrected_at` puesto y `corrected_by` vacio = la
+                               cerro el sistema por pasar de 24 h, no una persona.
+                               En un registro de horas esas dos cosas no pueden
+                               parecer lo mismo. #}
                             {% if f.reg.corrected_by %}
                             <span class="status-badge status-warning">Corregido a mano</span>
+                            {% elif f.reg.corrected_at %}
+                            <span class="status-badge status-info">Cerrada automáticamente</span>
                             {% endif %}
                             {{ f.reg.notes or '' }}
                         </td>

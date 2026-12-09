@@ -30,11 +30,12 @@ from flask_jwt_extended import jwt_required
 from flask_login import current_user
 from sqlalchemy.orm import joinedload
 
-from .. import db, limiter
+from .. import db, app, limiter
 from ..models import (AttendanceRecord, CareRecord, CleaningRecord, Cleaner)
 from ..utils import (admin_required, _verify_worker_id, _current_worker_id,
                      _safe_commit, _safe_flush, log_audit, _dispositivo_actual,
-                     _iso_con_zona, _format_duration, volver_atras)
+                     _iso_con_zona, _format_duration, volver_atras,
+                     _cerrar_jornadas_vencidas)
 
 bp = Blueprint('attendance', __name__)
 
@@ -110,6 +111,13 @@ def estado_presencia():
     cleaner_id = _current_worker_id()
     if not cleaner_id:
         return jsonify({'error': 'Trabajador no encontrado'}), 404
+    # Se comprueba tambien aqui y no solo en el panel: con una jornada de hace
+    # tres dias abierta, a esta trabajadora no le saldria nunca la pantalla de
+    # fichar y no podria registrar la entrada de hoy.
+    if _cerrar_jornadas_vencidas():
+        ok, error = _safe_commit('Error al cerrar las jornadas vencidas')
+        if not ok:
+            app.logger.error('No se pudieron cerrar las jornadas vencidas: %s', error)
     abierto = AttendanceRecord.abierto_de(cleaner_id)
     return jsonify({'abierto': _dict_jornada(abierto) if abierto else None}), 200
 
@@ -191,6 +199,15 @@ def fichar_salida():
 @admin_required
 def control_presencia():
     """Quien esta dentro ahora, y las jornadas de una persona en un mes."""
+    # Tambien aqui, y no solo en la portada: a esta pagina se entra directa
+    # desde el menu y desde el acceso rapido, y es justamente donde se ven y se
+    # corrigen esas filas. Llegar y encontrarse una jornada de hace tres dias
+    # contada como "dentro ahora" seria el peor sitio para que pasara.
+    if _cerrar_jornadas_vencidas():
+        ok, error = _safe_commit('Error al cerrar las jornadas vencidas')
+        if not ok:
+            app.logger.error('No se pudieron cerrar las jornadas vencidas: %s', error)
+
     worker_id = request.args.get('worker_id', '', type=str)
     mes = request.args.get('month', '') or date.today().strftime('%Y-%m')
 
@@ -376,6 +393,7 @@ def exportar_presencia():
         'Duracion': _format_duration(j.check_in, j.check_out),
         'Horas': _horas(j.calculate_duration()),
         'Corregido a mano': 'Sí' if j.corrected_by else '',
+        'Cierre automatico': 'Sí' if (j.corrected_at and not j.corrected_by) else '',
         'Observaciones': j.notes or '',
     } for j in jornadas]
 
