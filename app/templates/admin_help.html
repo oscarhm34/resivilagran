@@ -2440,6 +2440,12 @@
             <p>En el listado, una salida que cae en <strong>otro dia</strong> que la entrada lleva su fecha
                debajo (<em>del 10/12</em>). El turno de noche cruza la medianoche con toda normalidad, asi que
                la hora sola no basta para saber de cuando es.</p>
+            <p>Las jornadas que se cerraron mal <strong>antes</strong> de este arreglo —las de 49 y 77 horas—
+               se repararon con <code>flask arreglar-jornadas-mal-cerradas</code>. Las que tenian una hora real
+               dentro de sus 24 horas quedaron recalculadas, con la hora anterior anotada en la observacion;
+               las que no tenian ninguna siguen cerradas pero con la observacion avisando de que
+               <strong>esa hora NO es fiable</strong> y hay que corregirla a mano. No se reabrio ninguna a
+               proposito: una jornada abierta le impide a esa trabajadora fichar la entrada de hoy.</p>
             <p>Esto pasa al abrir el panel o la pagina de presencia, y tambien cuando la trabajadora abre la
                webapp: <strong>con una jornada antigua abierta no le volvia a salir la pantalla de fichar</strong>
                y no podia registrar la entrada de hoy.</p>
@@ -2509,6 +2515,7 @@
                     <tr><th>Fecha</th><th>Cambio</th></tr>
                 </thead>
                 <tbody>
+                    <tr><td>10/12</td><td><strong>Reparadas las jornadas que ya se habian cerrado mal:</strong> el fallo de arriba dejo escritas jornadas de 49 y 77 horas, y esas filas no se arreglaban solas. Las que tenian una hora real dentro de sus 24 horas <strong>quedan recalculadas</strong>, y en la observacion se queda apuntada la hora que constaba antes. Las que no tenian ninguna <strong>siguen cerradas, pero la observacion avisa de que esa hora no es fiable</strong> y hay que corregirla a mano con el lapiz. Ninguna se reabrio: una jornada abierta le impide a esa trabajadora fichar la entrada de hoy, asi que arreglar la nomina de diciembre le habria roto el fichaje del dia siguiente.</td></tr>
                     <tr><td>10/12</td><td><strong>Arreglada una jornada de 49 horas al cerrarse sola:</strong> el cierre automatico de las jornadas de mas de 24 h cogia la hora del ultimo trabajo registrado <strong>de cualquier dia posterior</strong>, no solo de esa jornada, asi que una entrada del 08 se cerraba con una hora del 10 y salian 49 horas. Pasaba justo por lo otro que arreglamos: con la jornada abierta la trabajadora no podia volver a fichar, asi que seguia registrando atenciones y limpiezas sin jornada. Ahora solo se mira lo terminado <strong>dentro de esas 24 horas</strong>; si ahi no hay nada, la jornada se queda abierta para corregirla a mano. La nota del cierre automatico dice la hora que ha usado y <strong>avisa de que conviene comprobarla</strong>. Las jornadas ya cerradas con una hora rara hay que corregirlas a mano con el lapiz.</td></tr>
                     <tr><td>10/12</td><td><strong>La salida de otro dia sale con su fecha:</strong> en <strong>Registros &rarr; Control de presencia</strong>, cuando la salida no es del mismo dia que la entrada, debajo de la hora aparece <em>del 10/12</em>. El turno de noche cruza la medianoche de forma normal, y una hora sola hacia parecer de la misma manana lo que era de dos dias despues.</td></tr>
                     <tr><td>09/12</td><td><strong>Fichar la salida cierra la sesion, y cerrar sesion pregunta:</strong> fichar la salida es acabar, asi que la aplicacion vuelve a la pantalla de entrar —en un movil compartido, la siguiente no puede encontrarse la sesion de la anterior—. Y al reves: si pulsa <strong>Cerrar sesion</strong> con la jornada abierta, se le pregunta si quiere <strong>fichar la salida y cerrar sesion</strong> o <strong>cerrar sesion sin fichar</strong>, que es lo que hace falta cuando solo cambia de movil o le deja el telefono a una compañera.</td></tr>

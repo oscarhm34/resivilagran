@@ -580,6 +580,122 @@ def test_una_salida_de_otro_dia_lleva_su_fecha_en_el_panel(
     assert 'del ' + (entrada + timedelta(hours=8)).strftime('%d/%m') in html
 
 
+# ── El arreglo de las que se cerraron mal ────────────────────────────────────
+#
+# La primera version del cierre automatico cogia la hora del ultimo trabajo de
+# cualquier dia posterior, asi que dejo escritas jornadas de 49 y de 77 horas.
+# El comando las recalcula **sin reabrirlas**: una jornada abierta le impide a
+# esa trabajadora fichar la entrada de hoy.
+
+def _correr_arreglo(app, *args):
+    runner = app.test_cli_runner()
+    return runner.invoke(args=['arreglar-jornadas-mal-cerradas'] + list(args))
+
+
+def _mal_cerrada(db, cleaner_id, entrada, salida):
+    """Una fila tal como la dejo el cierre automatico viejo."""
+    reg = AttendanceRecord(cleaner_id=cleaner_id, check_in=entrada,
+                           check_out=salida, corrected_at=datetime.now(),
+                           corrected_by=None,
+                           notes='Cierre automático: la jornada pasó de 24 h '
+                                 'sin fichar la salida. Se usa la hora de su '
+                                 'último registro de ese día.')
+    db.session.add(reg)
+    db.session.commit()
+    return reg
+
+
+def test_el_arreglo_recalcula_la_hora_dentro_de_la_ventana(
+        app, db, cleaner_user, residente_simple):
+    entrada = datetime.now() - timedelta(days=5)
+    buena = entrada + timedelta(hours=6)
+    reg = _mal_cerrada(db, cleaner_user.id, entrada,
+                       entrada + timedelta(days=3))     # las 77 h del caso real
+    db.session.add(CareRecord(worker_id=cleaner_user.id,
+                              resident_id=residente_simple.id,
+                              start_time=buena - timedelta(minutes=20),
+                              end_time=buena))
+    db.session.commit()
+
+    res = _correr_arreglo(app, '--aplicar')
+
+    assert res.exit_code == 0
+    db.session.refresh(reg)
+    assert reg.check_out == buena
+    assert 'recalculada' in reg.notes
+    # Sigue siendo del sistema, no de una persona.
+    assert reg.corrected_by is None
+
+
+def test_sin_aplicar_no_escribe_nada(app, db, cleaner_user, residente_simple):
+    entrada = datetime.now() - timedelta(days=5)
+    mala = entrada + timedelta(days=3)
+    reg = _mal_cerrada(db, cleaner_user.id, entrada, mala)
+    db.session.add(CareRecord(worker_id=cleaner_user.id,
+                              resident_id=residente_simple.id,
+                              start_time=entrada + timedelta(hours=5),
+                              end_time=entrada + timedelta(hours=6)))
+    db.session.commit()
+
+    res = _correr_arreglo(app)
+
+    assert res.exit_code == 0
+    assert cleaner_user.name in res.output
+    db.session.refresh(reg)
+    assert reg.check_out == mala
+
+
+def test_el_arreglo_no_toca_lo_que_corrigio_una_persona(
+        app, db, cleaner_user, admin_user, residente_simple):
+    """La hora que escribio coordinacion manda sobre cualquier calculo."""
+    entrada = datetime.now() - timedelta(days=5)
+    a_mano = entrada + timedelta(days=3)
+    reg = _mal_cerrada(db, cleaner_user.id, entrada, a_mano)
+    reg.corrected_by = admin_user.id
+    db.session.add(CareRecord(worker_id=cleaner_user.id,
+                              resident_id=residente_simple.id,
+                              start_time=entrada + timedelta(hours=5),
+                              end_time=entrada + timedelta(hours=6)))
+    db.session.commit()
+
+    _correr_arreglo(app, '--aplicar')
+
+    db.session.refresh(reg)
+    assert reg.check_out == a_mano
+
+
+def test_el_arreglo_no_toca_una_jornada_de_duracion_normal(
+        app, db, cleaner_user, residente_simple):
+    entrada = datetime.now() - timedelta(days=5)
+    salida = entrada + timedelta(hours=8)
+    reg = _mal_cerrada(db, cleaner_user.id, entrada, salida)
+    db.session.add(CareRecord(worker_id=cleaner_user.id,
+                              resident_id=residente_simple.id,
+                              start_time=entrada + timedelta(hours=1),
+                              end_time=entrada + timedelta(hours=2)))
+    db.session.commit()
+
+    _correr_arreglo(app, '--aplicar')
+
+    db.session.refresh(reg)
+    assert reg.check_out == salida
+
+
+def test_sin_hora_en_la_ventana_se_queda_cerrada_pero_avisando(
+        app, db, cleaner_user):
+    """Reabrirla le impediria fichar la entrada de hoy: eso seria peor."""
+    entrada = datetime.now() - timedelta(days=5)
+    mala = entrada + timedelta(days=3)
+    reg = _mal_cerrada(db, cleaner_user.id, entrada, mala)
+
+    _correr_arreglo(app, '--aplicar')
+
+    db.session.refresh(reg)
+    assert reg.check_out == mala
+    assert 'NO es fiable' in reg.notes
+    assert 'a mano' in reg.notes
+
+
 # ── El modelo ────────────────────────────────────────────────────────────────
 
 def test_una_jornada_sin_cerrar_no_tiene_duracion(db, cleaner_user):

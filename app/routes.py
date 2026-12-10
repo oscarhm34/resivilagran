@@ -393,3 +393,108 @@ def migrar_fotos_inventario() -> None:
     if movidas:
         click.echo('Comprueba el inventario en el panel antes de borrar las '
                    'columnas viejas de resident_belonging.')
+
+
+@app.cli.command('arreglar-jornadas-mal-cerradas')
+@click.option('--aplicar', is_flag=True,
+              help='Escribe los cambios. Sin esto solo los ensena.')
+def arreglar_jornadas_mal_cerradas(aplicar: bool) -> None:
+    """Recalcula la hora de las jornadas que el cierre automatico cerro mal.
+
+    Uso: flask arreglar-jornadas-mal-cerradas [--aplicar]
+
+    La primera version del cierre automatico buscaba el ultimo trabajo
+    terminado con cota inferior pero **sin cota superior**, asi que cogia la
+    hora de cualquier dia posterior y dejo escritas jornadas de 49 y de 77
+    horas. El codigo ya esta arreglado, pero esas filas siguen en la base de
+    datos y son un documento laboral: hay que repararlas.
+
+    **No reabre ninguna fila.** Dejar `check_out` vacio para que el cierre
+    automatico las recierre seria lo natural, y es justo lo que no se puede
+    hacer: si dentro de la ventana no hay trabajo terminado la jornada se
+    quedaria abierta, y una jornada abierta **impide a esa trabajadora fichar
+    la entrada de hoy**. Se arreglaria la nomina de diciembre rompiendole el
+    fichaje de manana.
+
+    Por eso, las que no tienen ninguna hora real dentro de la ventana se dejan
+    cerradas como estan, con la nota reescrita para que coordinacion vea en el
+    panel y en el Excel que esa hora no vale y hay que corregirla a mano.
+
+    Sin `--aplicar` no escribe nada: ensena lo que haria, fila por fila.
+    """
+    from datetime import timedelta
+    from .models import AttendanceRecord
+    from .utils import (JORNADA_MAXIMA_HORAS, _safe_commit, log_audit,
+                        _ultimo_registro_terminado, _format_duration)
+
+    ventana = timedelta(hours=JORNADA_MAXIMA_HORAS)
+    # Solo las que cerro el sistema: `corrected_by` con valor es la hora que
+    # escribio una persona, y esa manda sobre cualquier calculo.
+    candidatas = (AttendanceRecord.query
+                  .filter(AttendanceRecord.check_out.isnot(None),
+                          AttendanceRecord.corrected_at.isnot(None),
+                          AttendanceRecord.corrected_by.is_(None))
+                  .order_by(AttendanceRecord.check_in)
+                  .all())
+    # La duracion se filtra en Python y no en el WHERE: restar dos fechas no se
+    # escribe igual en SQLite y en PostgreSQL, y el proyecto corre sobre los dos.
+    malas = [j for j in candidatas if j.check_out - j.check_in > ventana]
+
+    if not malas:
+        click.echo('No hay ninguna jornada mal cerrada. Nada que hacer.')
+        return
+
+    click.echo(f'Jornadas cerradas con una hora de otro dia: {len(malas)}')
+    recalculadas = sin_hora = 0
+    for j in malas:
+        nombre = j.cleaner.name if j.cleaner else f'#{j.cleaner_id}'
+        antes = j.check_out
+        ultima = _ultimo_registro_terminado(j.cleaner_id, j.check_in,
+                                            j.check_in + ventana)
+        cabecera = (f'  {nombre}: entro el {j.check_in:%d/%m/%Y %H:%M}, '
+                    f'consta salida {antes:%d/%m/%Y %H:%M} '
+                    f'({_format_duration(j.check_in, antes)})')
+        if ultima:
+            click.echo(f'{cabecera}\n      queda en {ultima:%d/%m/%Y %H:%M} '
+                       f'({_format_duration(j.check_in, ultima)})')
+            recalculadas += 1
+            if aplicar:
+                j.check_out = ultima
+                j.corrected_at = datetime.now()
+                j.notes = ('Cierre automático (hora recalculada): la jornada '
+                           'pasó de 24 h sin fichar la salida. Se usa la hora '
+                           'de su último trabajo terminado dentro de esas 24 h '
+                           f'({ultima.strftime("%d/%m/%Y %H:%M")}). La hora que '
+                           f'constaba antes ({antes.strftime("%d/%m/%Y %H:%M")}) '
+                           'era de otro día. Conviene comprobarla.')
+                log_audit('update', 'attendance_record', j.id,
+                          {'hora_recalculada': True,
+                           'salida_antes': antes.strftime('%d/%m/%Y %H:%M'),
+                           'salida_ahora': ultima.strftime('%d/%m/%Y %H:%M')})
+        else:
+            click.echo(f'{cabecera}\n      sin ningún trabajo terminado dentro '
+                       'de las 24 h: se queda como está, para corregirla a mano')
+            sin_hora += 1
+            if aplicar:
+                j.notes = ('Cierre automático: la jornada pasó de 24 h sin '
+                           'fichar la salida. La hora que consta '
+                           f'({antes.strftime("%d/%m/%Y %H:%M")}) es de otro '
+                           'día y NO es fiable: dentro de las 24 h de la '
+                           'entrada no hay ningún trabajo terminado del que '
+                           'tirar. Hay que corregirla a mano con la hora real.')
+                log_audit('update', 'attendance_record', j.id,
+                          {'hora_no_fiable': True,
+                           'salida_que_consta': antes.strftime('%d/%m/%Y %H:%M')})
+
+    if not aplicar:
+        click.echo(f'\nSimulacion: {recalculadas} con hora nueva, {sin_hora} a '
+                   'mano. NO se ha escrito nada.')
+        click.echo('Repite con --aplicar cuando hayas revisado la lista.')
+        return
+
+    ok, error = _safe_commit('Error al arreglar las jornadas mal cerradas')
+    if not ok:
+        click.echo(f'[!] No se ha guardado nada: {error}')
+        return
+    click.echo(f'\nListo. {recalculadas} con hora recalculada, {sin_hora} '
+               'marcadas para corregir a mano en el panel.')
