@@ -411,6 +411,54 @@ def test_manda_el_registro_mas_tardio_de_los_dos(
     assert reg.check_out == ultima
 
 
+def test_no_se_usa_un_registro_de_dos_dias_despues(
+        db, cleaner_user, residente_simple):
+    """El caso real: una jornada del 08 cerrada con una hora del 10 (49 h).
+
+    Con la jornada abierta ella no podia volver a fichar, asi que siguio
+    registrando atenciones los dias siguientes sin jornada. Esas horas no son
+    de esta jornada y no pueden salir como su hora de salida.
+    """
+    entrada = datetime.now() - timedelta(days=3)
+    de_esa_jornada = entrada + timedelta(hours=7)
+    reg = _jornada(db, cleaner_user.id, entrada)
+    db.session.add(CareRecord(worker_id=cleaner_user.id,
+                              resident_id=residente_simple.id,
+                              start_time=de_esa_jornada - timedelta(minutes=20),
+                              end_time=de_esa_jornada))
+    # Lo de dos dias despues: trabajo real, pero de otro dia.
+    suelto = datetime.now() - timedelta(hours=2)
+    db.session.add(CareRecord(worker_id=cleaner_user.id,
+                              resident_id=residente_simple.id,
+                              start_time=suelto - timedelta(minutes=15),
+                              end_time=suelto))
+    db.session.commit()
+
+    assert _cerrar_jornadas_vencidas() == 1
+    db.session.commit()
+
+    db.session.refresh(reg)
+    assert reg.check_out == de_esa_jornada
+    assert reg.calculate_duration() <= 24 * 3600
+
+
+def test_si_lo_unico_registrado_es_de_otro_dia_se_queda_abierta(
+        db, cleaner_user, residente_simple):
+    """Sin ninguna hora de esa jornada no hay de donde tirar."""
+    reg = _jornada(db, cleaner_user.id, datetime.now() - timedelta(days=4))
+    suelto = datetime.now() - timedelta(hours=3)
+    db.session.add(CareRecord(worker_id=cleaner_user.id,
+                              resident_id=residente_simple.id,
+                              start_time=suelto - timedelta(minutes=10),
+                              end_time=suelto))
+    db.session.commit()
+
+    assert _cerrar_jornadas_vencidas() == 0
+    db.session.commit()
+    db.session.refresh(reg)
+    assert reg.check_out is None
+
+
 def test_sin_ningun_registro_la_jornada_se_queda_abierta(db, cleaner_user):
     """No hay hora real de la que tirar: inventarla sería lo peor."""
     reg = _jornada(db, cleaner_user.id, datetime.now() - timedelta(days=3))
@@ -519,6 +567,17 @@ def test_el_cierre_automatico_sale_distinguido_del_manual(
 
     assert 'Cerrada automáticamente' in html
     assert 'Corregido a mano' not in html
+
+
+def test_una_salida_de_otro_dia_lleva_su_fecha_en_el_panel(
+        auth_client, db, cleaner_user):
+    """El turno de noche cruza la medianoche: la hora sola no basta."""
+    entrada = datetime.now().replace(hour=22, minute=0) - timedelta(days=2)
+    _jornada(db, cleaner_user.id, entrada, entrada + timedelta(hours=8))
+
+    html = auth_client.get('/presencia').get_data(as_text=True)
+
+    assert 'del ' + (entrada + timedelta(hours=8)).strftime('%d/%m') in html
 
 
 # ── El modelo ────────────────────────────────────────────────────────────────

@@ -142,6 +142,15 @@
                         <td>
                             {% if f.reg.check_out %}
                             <strong>{{ f.reg.check_out.strftime('%H:%M') }}</strong>
+                            {# Si la salida es de otro dia hay que decirlo: el turno
+                               de noche cruza la medianoche de forma normal, y una
+                               hora sola hace parecer de la misma manana lo que es
+                               de dos dias despues. #}
+                            {% if f.reg.check_out.date() != f.reg.check_in.date() %}
+                            <span class="small d-block" style="color:var(--color-warning)">
+                                del {{ f.reg.check_out.strftime('%d/%m') }}
+                            </span>
+                            {% endif %}
                             {% elif f.dentro %}
                             <span class="status-badge status-success">Dentro ahora</span>
                             {% else %}
