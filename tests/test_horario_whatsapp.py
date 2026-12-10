@@ -206,8 +206,12 @@ def test_la_pagina_ensena_sus_turnos_y_no_los_de_otra(client, db, ana, berta,
     texto = client.get('/horario/' + _token(app, ana.id)).get_data(as_text=True)
     assert 'Ana Pons' in texto
     assert 'Berta Lluch' not in texto
-    assert 'M1' in texto
-    assert 'M2' not in texto
+    # Con el codigo del puesto delante, no a secas: el token firmado va dentro
+    # de la pagina (en el action del formulario) y es base64, asi que una de
+    # cada doscientas veces contiene la cadena "M2" por casualidad y este test
+    # fallaba sin que nada estuviera roto.
+    assert 'puesto M1' in texto
+    assert 'puesto M2' not in texto
 
 
 def test_la_pagina_escribe_los_siete_dias(client, db, ana, m1, app):
