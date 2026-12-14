@@ -459,6 +459,51 @@ def test_si_lo_unico_registrado_es_de_otro_dia_se_queda_abierta(
     assert reg.check_out is None
 
 
+def test_vale_el_inicio_cuando_el_final_cae_fuera_de_la_ventana(
+        db, cleaner_user, room):
+    """El caso de la limpieza que se cierra al dia siguiente.
+
+    Una limpieza se cierra volviendo a pasar el movil por la misma etiqueta
+    (`blueprints/nfc.py`), asi que quien la abre un dia y la cierra al
+    siguiente deja un registro de 24 h cuya **duracion** no significa nada,
+    pero cuyo inicio y final son los dos momentos reales. Si el final cae
+    fuera de la jornada, el inicio sigue probando que estaba trabajando.
+    """
+    entrada = datetime.now() - timedelta(days=4)
+    empezo = entrada + timedelta(hours=11)              # dentro de la ventana
+    reg = _jornada(db, cleaner_user.id, entrada)
+    db.session.add(CleaningRecord(cleaner_id=cleaner_user.id, room_id=room.id,
+                                  start_time=empezo,
+                                  # Cerrada al dia siguiente: fuera de la ventana.
+                                  end_time=empezo + timedelta(hours=24, minutes=3)))
+    db.session.commit()
+
+    assert _cerrar_jornadas_vencidas() == 1
+    db.session.commit()
+
+    db.session.refresh(reg)
+    assert reg.check_out == empezo
+
+
+def test_entre_inicio_y_final_dentro_de_la_ventana_manda_el_final(
+        db, cleaner_user, residente_simple):
+    """Para una sesion normal no cambia nada: el final sigue siendo la hora."""
+    entrada = datetime.now() - timedelta(days=2)
+    fin = entrada + timedelta(hours=9)
+    reg = _jornada(db, cleaner_user.id, entrada)
+    db.session.add(CareRecord(worker_id=cleaner_user.id,
+                              resident_id=residente_simple.id,
+                              start_time=fin - timedelta(minutes=25),
+                              end_time=fin))
+    db.session.commit()
+
+    _cerrar_jornadas_vencidas()
+    db.session.commit()
+
+    db.session.refresh(reg)
+    assert reg.check_out == fin
+
+
 def test_sin_ningun_registro_la_jornada_se_queda_abierta(db, cleaner_user):
     """No hay hora real de la que tirar: inventarla sería lo peor."""
     reg = _jornada(db, cleaner_user.id, datetime.now() - timedelta(days=3))

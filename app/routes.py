@@ -425,7 +425,7 @@ def arreglar_jornadas_mal_cerradas(aplicar: bool) -> None:
     from datetime import timedelta
     from .models import AttendanceRecord
     from .utils import (JORNADA_MAXIMA_HORAS, _safe_commit, log_audit,
-                        _ultimo_registro_terminado, _format_duration)
+                        _ultima_hora_trabajando, _format_duration)
 
     ventana = timedelta(hours=JORNADA_MAXIMA_HORAS)
     # Solo las que cerro el sistema: `corrected_by` con valor es la hora que
@@ -449,8 +449,8 @@ def arreglar_jornadas_mal_cerradas(aplicar: bool) -> None:
     for j in malas:
         nombre = j.cleaner.name if j.cleaner else f'#{j.cleaner_id}'
         antes = j.check_out
-        ultima = _ultimo_registro_terminado(j.cleaner_id, j.check_in,
-                                            j.check_in + ventana)
+        ultima = _ultima_hora_trabajando(j.cleaner_id, j.check_in,
+                                         j.check_in + ventana)
         cabecera = (f'  {nombre}: entro el {j.check_in:%d/%m/%Y %H:%M}, '
                     f'consta salida {antes:%d/%m/%Y %H:%M} '
                     f'({_format_duration(j.check_in, antes)})')
@@ -462,8 +462,8 @@ def arreglar_jornadas_mal_cerradas(aplicar: bool) -> None:
                 j.check_out = ultima
                 j.corrected_at = datetime.now()
                 j.notes = ('Cierre automático (hora recalculada): la jornada '
-                           'pasó de 24 h sin fichar la salida. Se usa la hora '
-                           'de su último trabajo terminado dentro de esas 24 h '
+                           'pasó de 24 h sin fichar la salida. Se usa la última '
+                           'hora en que consta trabajando dentro de esas 24 h '
                            f'({ultima.strftime("%d/%m/%Y %H:%M")}). La hora que '
                            f'constaba antes ({antes.strftime("%d/%m/%Y %H:%M")}) '
                            'era de otro día. Conviene comprobarla.')
@@ -472,7 +472,7 @@ def arreglar_jornadas_mal_cerradas(aplicar: bool) -> None:
                            'salida_antes': antes.strftime('%d/%m/%Y %H:%M'),
                            'salida_ahora': ultima.strftime('%d/%m/%Y %H:%M')})
         else:
-            click.echo(f'{cabecera}\n      sin ningún trabajo terminado dentro '
+            click.echo(f'{cabecera}\n      sin ninguna hora de trabajo dentro '
                        'de las 24 h: se queda como está, para corregirla a mano')
             sin_hora += 1
             if aplicar:

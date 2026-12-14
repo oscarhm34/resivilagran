@@ -1095,9 +1095,9 @@ def _cerrar_jornadas_vencidas() -> int:
     trabajadora no vuelve a ver la pantalla de fichar —tiene una jornada
     abierta— asi que ya no puede registrar la entrada de hoy.
 
-    La hora de salida **no se inventa**: se usa la de su **ultimo registro
-    terminado dentro de esas 24 h** (atencion o limpieza, el que sea mas
-    tarde). Es una hora real, la ultima que consta que estaba trabajando. Lo
+    La hora de salida **no se inventa**: se usa la **ultima hora dentro de esas
+    24 h en que consta que estaba trabajando** (el inicio o el final de una
+    atencion o de una limpieza, lo que sea mas tarde). Es una hora real, la ultima que consta que estaba trabajando. Lo
     que registro despues de la ventana no cuenta, aunque sea suyo: es de otro
     dia. Si en esas 24 h no registro nada, no hay de donde tirar y la jornada
     **se queda abierta** para corregirla a mano: eso es el unico caso en que de
@@ -1125,16 +1125,16 @@ def _cerrar_jornadas_vencidas() -> int:
     cerradas = 0
     for jornada in vencidas:
         tope = jornada.check_in + timedelta(hours=JORNADA_MAXIMA_HORAS)
-        ultima = _ultimo_registro_terminado(jornada.cleaner_id,
-                                            jornada.check_in, tope)
+        ultima = _ultima_hora_trabajando(jornada.cleaner_id,
+                                         jornada.check_in, tope)
         if not ultima:
             continue
         jornada.check_out = ultima
         jornada.corrected_at = datetime.now()
         # Texto visible en el panel y en el Excel, asi que va con tildes.
         jornada.notes = ('Cierre automático: la jornada pasó de 24 h sin fichar '
-                         'la salida. Se usa la hora de su último trabajo '
-                         'terminado dentro de esas 24 h '
+                         'la salida. Se usa la última hora en que consta '
+                         'trabajando dentro de esas 24 h '
                          f'({ultima.strftime("%d/%m/%Y %H:%M")}). Conviene '
                          'comprobarla.')
         log_audit('update', 'attendance_record', jornada.id,
@@ -1145,12 +1145,27 @@ def _cerrar_jornadas_vencidas() -> int:
     return cerradas
 
 
-def _ultimo_registro_terminado(cleaner_id: int, desde: datetime,
-                               hasta: datetime):
-    """Fin del ultimo trabajo cerrado de esa persona **entre las dos horas**.
+def _ultima_hora_trabajando(cleaner_id: int, desde: datetime,
+                            hasta: datetime):
+    """Ultima hora **entre las dos** en que consta que estaba trabajando.
+
+    Mira el inicio y el final de cada registro, no solo el final. Una limpieza
+    se cierra volviendo a pasar el movil por la misma etiqueta
+    (`blueprints/nfc.py`), asi que quien abre una un dia y la cierra al
+    siguiente deja un registro de 24 h cuya **duracion** no significa nada
+    —no estuvo limpiando un dia entero— pero cuyo inicio y final son los dos
+    momentos reales en que toco la etiqueta. Si el final cae fuera de la
+    jornada, el inicio sigue probando que estaba en la casa, y es la unica hora
+    que queda de una jornada que si no se quedaria sin cerrar.
+
+    Para una sesion normal no cambia nada: con el inicio y el final dentro de
+    la ventana, el `max()` devuelve el final igual que antes. El inicio solo
+    manda cuando el final se sale, que es justo el caso roto.
 
     Solo cuenta lo que esta **terminado**: de una sesion todavia abierta no se
-    sabe a que hora acabo, que es justo lo que hay que averiguar.
+    sabe a que hora acabo, y su inicio tampoco se usa —es la linea que se deja
+    donde estaba—. En la practica se resuelve sola: en cuanto esa sesion se
+    cierra, su inicio ya entra aqui.
 
     Las dos cotas hacen falta, y la de arriba se olvido en la primera version:
     sin ella el `max()` se iba a buscar el ultimo registro de **cualquier dia
@@ -1162,19 +1177,19 @@ def _ultimo_registro_terminado(cleaner_id: int, desde: datetime,
     es la propia ventana de 24 h, la misma que decide que la jornada esta
     vencida.
     """
-    ultima_atencion = db.session.query(db.func.max(CareRecord.end_time)).filter(
-        CareRecord.worker_id == cleaner_id,
-        CareRecord.end_time.isnot(None),
-        CareRecord.end_time > desde,
-        CareRecord.end_time <= hasta,
-    ).scalar()
-    ultima_limpieza = db.session.query(db.func.max(CleaningRecord.end_time)).filter(
-        CleaningRecord.cleaner_id == cleaner_id,
-        CleaningRecord.end_time.isnot(None),
-        CleaningRecord.end_time > desde,
-        CleaningRecord.end_time <= hasta,
-    ).scalar()
-    candidatas = [h for h in (ultima_atencion, ultima_limpieza) if h]
+    fuentes = ((CareRecord, CareRecord.worker_id),
+               (CleaningRecord, CleaningRecord.cleaner_id))
+    candidatas = []
+    for modelo, de_quien in fuentes:
+        for campo in (modelo.end_time, modelo.start_time):
+            hora = db.session.query(db.func.max(campo)).filter(
+                de_quien == cleaner_id,
+                modelo.end_time.isnot(None),
+                campo > desde,
+                campo <= hasta,
+            ).scalar()
+            if hora:
+                candidatas.append(hora)
     return max(candidatas) if candidatas else None
 
 

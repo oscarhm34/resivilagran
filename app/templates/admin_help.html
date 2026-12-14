@@ -2427,8 +2427,12 @@
                vale para justificar horas, y si algun dia hay una discrepancia, esa hora inventada seria la
                que consta.</p>
             <p><strong>Pasadas 24 horas si se cierra sola</strong>, pero <strong>sin inventarse la hora</strong>:
-               se usa la de su <strong>ultimo trabajo terminado dentro de esas 24 horas</strong> —la ultima
-               atencion o limpieza que cerro—, que es la ultima hora real que consta que estaba trabajando. Lo
+               se usa la <strong>ultima hora dentro de esas 24 horas en que consta que estaba trabajando</strong>,
+               que es una hora real y no un tope. Vale tanto el <strong>final</strong> de una atencion o limpieza
+               como su <strong>inicio</strong>: una limpieza se cierra volviendo a pasar el movil por la misma
+               etiqueta, asi que quien abre una un dia y la cierra al siguiente deja un registro de 24 horas cuya
+               duracion no significa nada —no estuvo limpiando un dia entero— pero cuyo inicio si dice la hora a
+               la que estaba en la casa. Para una sesion normal manda el final, igual que siempre. Lo
                que registro <strong>despues</strong> de esa ventana no cuenta, aunque sea suyo: es trabajo de
                otro dia y no dice nada de esta jornada. La fila sale marcada como
                <strong>"Cerrada automaticamente"</strong>, distinta de un "Corregido a mano", y dice de que
@@ -2515,6 +2519,7 @@
                     <tr><th>Fecha</th><th>Cambio</th></tr>
                 </thead>
                 <tbody>
+                    <tr><td>14/12</td><td><strong>Para cerrar una jornada vale tambien la hora a la que <em>empezo</em> un trabajo:</strong> hasta ahora el cierre automatico solo miraba la hora a la que habia <strong>terminado</strong> una atencion o una limpieza. Una limpieza se cierra volviendo a pasar el movil por la misma etiqueta, asi que quien abre una un dia y la cierra al dia siguiente deja un registro de 24 horas: el final cae fuera de la jornada y la jornada se quedaba sin cerrar aunque constara perfectamente a que hora habia empezado a trabajar. Ahora cuenta el inicio igual que el final, y para una sesion normal no cambia nada —sigue mandando el final—. Con esto se cierran solas jornadas que antes habia que corregir a mano.</td></tr>
                     <tr><td>10/12</td><td><strong>Reparadas las jornadas que ya se habian cerrado mal:</strong> el fallo de arriba dejo escritas jornadas de 49 y 77 horas, y esas filas no se arreglaban solas. Las que tenian una hora real dentro de sus 24 horas <strong>quedan recalculadas</strong>, y en la observacion se queda apuntada la hora que constaba antes. Las que no tenian ninguna <strong>siguen cerradas, pero la observacion avisa de que esa hora no es fiable</strong> y hay que corregirla a mano con el lapiz. Ninguna se reabrio: una jornada abierta le impide a esa trabajadora fichar la entrada de hoy, asi que arreglar la nomina de diciembre le habria roto el fichaje del dia siguiente.</td></tr>
                     <tr><td>10/12</td><td><strong>Arreglada una jornada de 49 horas al cerrarse sola:</strong> el cierre automatico de las jornadas de mas de 24 h cogia la hora del ultimo trabajo registrado <strong>de cualquier dia posterior</strong>, no solo de esa jornada, asi que una entrada del 08 se cerraba con una hora del 10 y salian 49 horas. Pasaba justo por lo otro que arreglamos: con la jornada abierta la trabajadora no podia volver a fichar, asi que seguia registrando atenciones y limpiezas sin jornada. Ahora solo se mira lo terminado <strong>dentro de esas 24 horas</strong>; si ahi no hay nada, la jornada se queda abierta para corregirla a mano. La nota del cierre automatico dice la hora que ha usado y <strong>avisa de que conviene comprobarla</strong>. Las jornadas ya cerradas con una hora rara hay que corregirlas a mano con el lapiz.</td></tr>
                     <tr><td>10/12</td><td><strong>La salida de otro dia sale con su fecha:</strong> en <strong>Registros &rarr; Control de presencia</strong>, cuando la salida no es del mismo dia que la entrada, debajo de la hora aparece <em>del 10/12</em>. El turno de noche cruza la medianoche de forma normal, y una hora sola hacia parecer de la misma manana lo que era de dos dias despues.</td></tr>
