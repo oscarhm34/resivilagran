@@ -17,7 +17,8 @@ from ..models import (Cleaner, Room, CleaningRecord, Floor, RoomType, Resident,
                       VitalSignType, VitalSignReading,
                       ShiftAssignment, ChecklistItem,
                       CleaningTargetTime, AuditLog, PushSubscription,
-                      WorkerDevice, WorkerDeviceUse, WorkerDeviceLogin)
+                      WorkerDevice, WorkerDeviceUse, WorkerDeviceLogin,
+                      ChatbotQuery)
 from ..utils import (admin_required, _format_duration,
                      _compute_cleaning_stats, _calculate_room_urgency,
                      _safe_commit, _safe_flush, log_audit, log_auth,
@@ -1431,3 +1432,41 @@ def admin_audit():
         table_filter=table_filter, action_filter=action_filter,
         table_names=table_names,
     )
+
+
+# ── REGISTRO DEL ASISTENTE ───────────────────────────────────────────────────
+
+# Cuantas consultas se ensenan de una vez. No hay paginador: con el filtro de
+# "sin respuesta" y 90 dias de retencion, lo que se mira son las ultimas.
+CHATBOT_LOG_LIMITE = 200
+
+
+@bp.route('/admin/chatbot-log')
+@admin_required
+def admin_chatbot_log():
+    """Las ultimas consultas al asistente, para ver con que falla.
+
+    El asistente fallaba a menudo con preguntas que si sabia responder y no
+    habia forma de saber cuales, porque no se guardaba nada. Esta pantalla
+    existe para entrar por el filtro `sin_datos`: esas son las que hay que
+    arreglar.
+
+    Las preguntas llevan nombres de residentes, asi que esto es dato de salud:
+    `admin_required`, y de aqui no sale a ninguna API.
+    """
+    solo_fallos = request.args.get('fallos') == '1'
+    consultas = (ChatbotQuery.query
+                 .options(joinedload(ChatbotQuery.cleaner))
+                 .order_by(ChatbotQuery.created_at.desc()))
+    if solo_fallos:
+        consultas = consultas.filter(ChatbotQuery.sin_datos.is_(True))
+    consultas = consultas.limit(CHATBOT_LOG_LIMITE).all()
+
+    total = ChatbotQuery.query.count()
+    fallos = ChatbotQuery.query.filter(ChatbotQuery.sin_datos.is_(True)).count()
+    return render_template('admin_chatbot_log.html',
+                           consultas=consultas,
+                           solo_fallos=solo_fallos,
+                           total=total,
+                           fallos=fallos,
+                           limite=CHATBOT_LOG_LIMITE)

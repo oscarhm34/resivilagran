@@ -62,8 +62,15 @@ def test_la_herramienta_esta_en_el_catalogo():
     assert sorted(esquema['input_schema']['properties']['tema']['enum']) == TEMAS
 
 
-def test_el_prompt_le_dice_cuando_usarla():
-    assert 'como_funciona' in SYSTEM_PROMPT
+def test_la_descripcion_le_dice_cuando_usarla():
+    """El enrutado vive en la descripcion, no en el prompt.
+
+    El modelo elige herramienta leyendo las descripciones; el prompt solo dice
+    COMO responder, que es otra cosa.
+    """
+    esquema = next(t for t in TOOLS if t['name'] == 'como_funciona')
+    assert 'COMO SE HACE' in esquema['description']
+    assert 'al grano' in SYSTEM_PROMPT
 
 
 # ── Que la guia y la ayuda no se separen ─────────────────────────────────────

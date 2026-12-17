@@ -171,9 +171,14 @@ def seed_absence_types():
 @app.cli.command('purge-messages')
 @click.option('--dry-run', is_flag=True, help='Solo mostrar lo que se borraria')
 def purge_messages(dry_run: bool) -> None:
-    """Aplica la politica de conservacion de la mensajeria.
+    """Aplica la politica de conservacion de la mensajeria y del asistente.
 
     Uso: flask purge-messages [--dry-run]
+
+    Borra tambien el registro de consultas al asistente (`chatbot_query`) pasado
+    su plazo. Va aqui y no en una tarea aparte porque este comando ya corre una
+    vez por semana en el Task Scheduler del NAS: una tarea nueva es una tarea
+    que alguien tiene que acordarse de crear.
 
     Borra filas **y ficheros**: por eso es un comando y no un DELETE en SQL, que
     dejaria el disco lleno de adjuntos huerfanos.
@@ -189,16 +194,21 @@ def purge_messages(dry_run: bool) -> None:
     """
     import os
     from datetime import timedelta
-    from app.models import AppSetting, Message, MessageAttachment
+    from app.models import AppSetting, ChatbotQuery, Message, MessageAttachment
 
     dias_texto = int(AppSetting.get('messaging_retention_text_days', '365'))
     dias_media = int(AppSetting.get('messaging_retention_media_days', '180'))
+    # Las preguntas al asistente llevan nombres de residentes, asi que el plazo
+    # es corto: lo justo para ver con que falla y arreglarlo.
+    dias_chatbot = int(AppSetting.get('chatbot_retention_days', '90'))
     ahora = datetime.now()
     corte_texto = ahora - timedelta(days=dias_texto)
     corte_media = ahora - timedelta(days=dias_media)
+    corte_chatbot = ahora - timedelta(days=dias_chatbot)
     carpeta_base = os.path.join(app.config['UPLOAD_FOLDER'], 'messaging')
 
-    print(f'Conservacion: texto {dias_texto} dias, adjuntos {dias_media} dias')
+    print(f'Conservacion: texto {dias_texto} dias, adjuntos {dias_media} dias, '
+          f'consultas al asistente {dias_chatbot} dias')
     if dry_run:
         print('(simulacion: no se borra nada)')
 
@@ -237,9 +247,17 @@ def purge_messages(dry_run: bool) -> None:
         Message.query.filter(Message.id.in_(ids)).delete(synchronize_session=False)
     print(f'Mensajes caducados: {len(viejos)}')
 
+    # 3. Consultas al asistente caducadas. Sin ficheros que soltar: es una
+    #    tabla sola, asi que basta un DELETE por fecha.
+    consultas = ChatbotQuery.query.filter(ChatbotQuery.created_at < corte_chatbot)
+    cuantas = consultas.count()
+    if not dry_run and cuantas:
+        consultas.delete(synchronize_session=False)
+    print(f'Consultas al asistente caducadas: {cuantas}')
+
     if not dry_run:
         db.session.commit()
-        # 3. Carpetas de meses que se han quedado vacias.
+        # 4. Carpetas de meses que se han quedado vacias.
         for raiz, dirs, ficheros in os.walk(carpeta_base, topdown=False):
             if not dirs and not ficheros and raiz != carpeta_base:
                 try:

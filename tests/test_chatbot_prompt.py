@@ -145,5 +145,10 @@ def test_las_instrucciones_llegan_a_la_llamada_al_modelo(db, monkeypatch):
     respuesta = chatbot.chat('Hola', api_key='sk-test')
 
     assert respuesta == 'Listo.'
-    assert enviados['system'].startswith(SYSTEM_PROMPT)
-    assert enviados['system'].endswith('Responde siempre con un refran.')
+    # El prompt viaja como bloque con punto de cache, no como cadena suelta: el
+    # orden de render es herramientas -> sistema -> mensajes, asi que un unico
+    # punto al final del sistema cachea las dos cosas.
+    bloque = enviados['system'][0]
+    assert bloque['cache_control'] == {'type': 'ephemeral'}
+    assert bloque['text'].startswith(SYSTEM_PROMPT)
+    assert bloque['text'].endswith('Responde siempre con un refran.')

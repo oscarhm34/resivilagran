@@ -1641,3 +1641,48 @@ class BelongingPhoto(db.Model):
     sort_order = db.Column(db.Integer, nullable=False, default=0, index=True)
 
     belonging = db.relationship('ResidentBelonging', back_populates='photos')
+
+
+# ── REGISTRO DEL ASISTENTE ───────────────────────────────────────────────────
+
+class ChatbotQuery(db.Model):
+    """Una pregunta al asistente y como le fue.
+
+    El asistente fallaba a menudo con preguntas que si sabia responder, y no
+    habia forma de saber cuales: `/api/chat` no guardaba nada. Sin esto, mejorar
+    el asistente es adivinar; con esto se mira que herramientas eligio, cuantas
+    vueltas dio y cuales acabaron sin respuesta.
+
+    **Es dato de salud.** Las preguntas llevan nombres de residentes ("como esta
+    Maria"), asi que esta tabla solo se mira desde el panel con `admin_required`,
+    no sale por ninguna API, no se escribe nunca en `app.logger` y se borra sola
+    a los 90 dias con `flask purge-messages`.
+    """
+    __tablename__ = 'chatbot_query'
+    id = db.Column(db.Integer, primary_key=True)
+    # Nullable y sin cascada: dar de baja a una trabajadora no puede borrar el
+    # diagnostico, y la fila sigue valiendo sin saber de quien era.
+    cleaner_id = db.Column(db.Integer,
+                           db.ForeignKey('cleaner.id', name='fk_chatbot_query_cleaner'),
+                           nullable=True, index=True)
+    # Desde donde se pregunto: 'panel' o 'webapp'. Las dos superficies no se
+    # usan igual y conviene no mezclarlas al leer el registro.
+    origen = db.Column(db.String(10), nullable=False, default='panel')
+    pregunta = db.Column(db.Text, nullable=False)
+    respuesta = db.Column(db.Text, nullable=True)
+    # Los nombres de las herramientas llamadas, en orden y separados por coma.
+    # Texto plano y no JSON: se lee de un vistazo en la pantalla y se filtra con
+    # un LIKE en los dos motores.
+    herramientas = db.Column(db.Text, nullable=True)
+    vueltas = db.Column(db.Integer, nullable=True)
+    segundos = db.Column(db.Float, nullable=True)
+    # Si sale 0 en peticiones seguidas, algo esta invalidando el prefijo que se
+    # cachea. Es la unica forma de vigilarlo sin mirar la factura.
+    tokens_cache_leidos = db.Column(db.Integer, nullable=True)
+    # La pregunta acabo sin respuesta. Es el filtro por el que se entra a este
+    # registro: son las que hay que arreglar.
+    sin_datos = db.Column(db.Boolean, nullable=False, default=False, index=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.now,
+                           index=True)
+
+    cleaner = db.relationship('Cleaner')

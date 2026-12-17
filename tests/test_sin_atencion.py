@@ -205,7 +205,13 @@ class TestLaHerramientaEstaEnchufada:
         props = herr['input_schema']['properties']
         assert 'desde_hora' in props and 'hasta_hora' in props
 
-    def test_el_prompt_explica_la_pregunta_en_negativo(self):
-        from app.chatbot import SYSTEM_PROMPT
-        assert 'residentes_sin_atencion' in SYSTEM_PROMPT
+    def test_la_pregunta_en_negativo_lleva_a_esta_herramienta(self):
+        from app.chatbot import TOOLS, SYSTEM_PROMPT
+        herr = next(t for t in TOOLS if t['name'] == 'residentes_sin_atencion')
+        assert 'en negativo' in herr['description']
+        # Y la hermana tiene que mandar aqui, que es donde se confundia:
+        # atenciones_por_tipo no sabe quienes son todos los residentes.
+        gemela = next(t for t in TOOLS if t['name'] == 'atenciones_por_tipo')
+        assert 'residentes_sin_atencion' in gemela['description']
+        # Como leer la lista sigue siendo cosa del prompt: no es enrutado.
         assert 'la_recibe_habitualmente' in SYSTEM_PROMPT

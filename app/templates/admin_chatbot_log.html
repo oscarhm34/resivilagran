@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}Consultas al asistente{% endblock %}
+
+{% block content %}
+<div class="py-4">
+
+    <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap">
+        <div>
+            <h1 class="h3 mb-0">Consultas al asistente</h1>
+            <p class="small mb-0 mt-1" style="color:var(--color-text-secondary)">
+                Qué se le pregunta al asistente y cómo le va. Sirve para ver con qué falla
+                y arreglarlo. Se guarda 90 días y después se borra solo.
+                La configuración está en <a href="{{ url_for('nfc.admin_settings') }}#asistente">Configuración</a>.
+            </p>
+        </div>
+    </div>
+
+    <!-- El filtro es la razon de ser de la pantalla: las que acabaron sin
+         respuesta son las que hay que arreglar. -->
+    <div class="d-flex gap-2 mb-3 flex-wrap">
+        <a href="{{ url_for('admin_bp.admin_chatbot_log') }}"
+           class="btn btn-sm {{ 'btn-primary' if not solo_fallos else 'btn-outline-secondary' }}">
+            Todas <span class="badge bg-secondary ms-1">{{ total }}</span>
+        </a>
+        <a href="{{ url_for('admin_bp.admin_chatbot_log', fallos=1) }}"
+           class="btn btn-sm {{ 'btn-primary' if solo_fallos else 'btn-outline-secondary' }}">
+            Sin respuesta <span class="badge bg-secondary ms-1">{{ fallos }}</span>
+        </a>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            {% if solo_fallos %}Consultas que acabaron sin respuesta{% else %}Últimas consultas{% endif %}
+        </div>
+        <div class="card-body p-0">
+            {% if consultas %}
+            <div class="table-responsive">
+                <table class="table table-sm mb-0 align-middle">
+                    <thead>
+                        <tr>
+                            <th scope="col">Cuándo</th>
+                            <th scope="col">Quién</th>
+                            <th scope="col">Pregunta</th>
+                            <th scope="col" class="hide-mobile">Respuesta</th>
+                            <th scope="col" class="hide-mobile">Herramientas</th>
+                            <th scope="col" class="text-end">Tiempo</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for c in consultas %}
+                        <tr>
+                            <td class="text-nowrap">
+                                {{ c.created_at.strftime('%d/%m %H:%M') }}
+                                <div class="small" style="color:var(--color-text-secondary)">
+                                    {{ 'Panel' if c.origen == 'panel' else 'Móvil' }}
+                                </div>
+                            </td>
+                            <td>{{ c.cleaner.name if c.cleaner else '—' }}</td>
+                            <td style="min-width:16rem">
+                                {{ c.pregunta }}
+                                {% if c.sin_datos %}
+                                <span class="status-badge status-danger ms-1">Sin respuesta</span>
+                                {% endif %}
+                            </td>
+                            <td class="hide-mobile" style="min-width:16rem;color:var(--color-text-secondary)">
+                                {{ c.respuesta or '—' }}
+                            </td>
+                            <td class="hide-mobile small" style="min-width:12rem">
+                                {% if c.herramientas %}
+                                    {{ c.herramientas }}
+                                {% else %}
+                                    <span style="color:var(--color-text-secondary)">ninguna</span>
+                                {% endif %}
+                            </td>
+                            <td class="text-end text-nowrap small">
+                                {% if c.segundos is not none %}{{ '%.1f'|format(c.segundos) }} s{% else %}—{% endif %}
+                                <div style="color:var(--color-text-secondary)">
+                                    {{ c.vueltas or 0 }} vuelta{{ '' if c.vueltas == 1 else 's' }}
+                                    {# Si esto sale 0 en consultas seguidas, la cache del prompt
+                                       no esta funcionando y se esta pagando el prefijo entero
+                                       en cada vuelta. #}
+                                    · caché {{ c.tokens_cache_leidos or 0 }}
+                                </div>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="mb-0 p-3" style="color:var(--color-text-secondary)">
+                {% if solo_fallos %}
+                    Ninguna consulta se ha quedado sin respuesta. Buena señal.
+                {% else %}
+                    Todavía no se le ha preguntado nada al asistente.
+                {% endif %}
+            </p>
+            {% endif %}
+        </div>
+    </div>
+
+    {% if consultas|length >= limite %}
+    <p class="small mt-2" style="color:var(--color-text-secondary)">
+        Se muestran las {{ limite }} más recientes.
+    </p>
+    {% endif %}
+
+</div>
+{% endblock %}

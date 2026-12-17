@@ -204,7 +204,10 @@ class TestLaHerramientaEstaEnchufada:
         assert 'uso_de_la_aplicacion' in _get_tool_handlers(is_admin=False)
 
     def test_el_prompt_avisa_de_como_interpretarlo(self):
-        from app.chatbot import SYSTEM_PROMPT
-        assert 'uso_de_la_aplicacion' in SYSTEM_PROMPT
+        from app.chatbot import TOOLS, SYSTEM_PROMPT
+        # Cuando usarla: en su descripcion, con las formas de preguntarlo.
+        herr = next(t for t in TOOLS if t['name'] == 'uso_de_la_aplicacion')
+        assert 'quién no registra nada' in herr['description']
+        # Como responderla: en el prompt, porque habla del trabajo de personas.
         assert 'uso_comparable' in SYSTEM_PROMPT
         assert 'motivo_no_comparable' in SYSTEM_PROMPT

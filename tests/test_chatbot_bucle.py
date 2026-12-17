@@ -292,3 +292,168 @@ def test_el_cliente_se_crea_con_timeout():
     """Sin timeout, una llamada lenta deja colgado un worker de gunicorn."""
     cliente = nucleo._crear_cliente('sk-test')
     assert cliente.timeout == nucleo.TIMEOUT_API
+
+
+# ── Como se monta la peticion ────────────────────────────────────────────────
+#
+# El prefijo que se cachea son las herramientas mas el prompt, por ese orden. Si
+# alguien mete una fecha en el prompt o reordena las herramientas, la cache deja
+# de acertar sin avisar y se paga el prefijo entero en cada vuelta.
+
+def test_el_prompt_viaja_como_bloque_con_punto_de_cache(db, monkeypatch):
+    cliente = _montar(monkeypatch, [_Respuesta([_texto('Hola.')])])
+    nucleo.chat('Hola', 'sk-test')
+
+    sistema = cliente.peticiones[0]['system']
+    assert isinstance(sistema, list)
+    assert sistema[0]['cache_control'] == {'type': 'ephemeral'}
+    assert sistema[0]['text'].startswith('Eres un asistente')
+
+
+def test_la_peticion_lleva_modelo_razonamiento_y_esfuerzo(db, monkeypatch):
+    cliente = _montar(monkeypatch, [_Respuesta([_texto('Hola.')])])
+    nucleo.chat('Hola', 'sk-test')
+
+    peticion = cliente.peticiones[0]
+    assert peticion['model'] == nucleo.MODELO
+    assert peticion['thinking'] == {'type': 'adaptive'}
+    assert peticion['output_config'] == nucleo.ESFUERZO
+    assert peticion['max_tokens'] == nucleo.MAX_TOKENS
+
+
+def test_la_ultima_vuelta_va_sin_herramientas_pero_con_lo_demas(db, monkeypatch):
+    """Agotadas las vueltas se pregunta sin herramientas, para que responda."""
+    cliente = _montar(monkeypatch, [
+        _Respuesta([_usa('atenciones_hoy')], stop_reason='tool_use')
+    ] * nucleo.MAX_VUELTAS)
+
+    nucleo.chat('Dame la vuelta', 'sk-test')
+
+    ultima = cliente.peticiones[-1]
+    assert 'tools' not in ultima
+    # El prompt sigue yendo igual: lo unico que se quita son las herramientas.
+    assert ultima['system'][0]['cache_control'] == {'type': 'ephemeral'}
+    assert ultima['thinking'] == {'type': 'adaptive'}
+
+
+# ── La traza de diagnostico ──────────────────────────────────────────────────
+#
+# Sin esto no habia forma de saber con que fallaba el asistente: la ruta del
+# chat no guardaba nada.
+
+def test_la_traza_apunta_las_herramientas_y_las_vueltas(db, monkeypatch):
+    _montar(monkeypatch, [
+        _Respuesta([_usa('atenciones_hoy')], stop_reason='tool_use'),
+        _Respuesta([_texto('Hoy ha habido tres.')]),
+    ])
+    traza = {}
+
+    respuesta = nucleo.chat('Que ha pasado hoy', 'sk-test', traza=traza)
+
+    assert respuesta == 'Hoy ha habido tres.'
+    assert traza['herramientas'] == ['atenciones_hoy']
+    assert traza['vueltas'] == 2
+    assert traza['segundos'] >= 0
+    assert traza['sin_datos'] is False
+
+
+def test_la_traza_marca_la_pregunta_que_acaba_sin_respuesta(db, monkeypatch):
+    """Son justo las que hay que arreglar, asi que se quedan senaladas."""
+    _montar(monkeypatch, [_Respuesta([])])
+    traza = {}
+
+    nucleo.chat('...', 'sk-test', traza=traza)
+
+    assert traza['sin_datos'] is True
+
+
+def test_la_traza_suma_los_tokens_leidos_de_cache(db, monkeypatch):
+    """Si esto sale siempre 0, algo esta invalidando el prefijo."""
+    class _Uso:
+        cache_read_input_tokens = 4321
+
+    respuesta = _Respuesta([_texto('Ya esta.')])
+    respuesta.usage = _Uso()
+    _montar(monkeypatch, [respuesta])
+    traza = {}
+
+    nucleo.chat('Hola', 'sk-test', traza=traza)
+
+    assert traza['tokens_cache_leidos'] == 4321
+
+
+def test_sin_traza_el_chat_funciona_igual(db, monkeypatch):
+    """El nucleo no depende del diagnostico: es un parametro opcional."""
+    _montar(monkeypatch, [_Respuesta([_texto('Listo.')])])
+    assert nucleo.chat('Hola', 'sk-test') == 'Listo.'
+
+
+# ── El registro de consultas ─────────────────────────────────────────────────
+
+def test_el_registro_del_asistente_exige_administrador(client, db):
+    respuesta = client.get('/admin/chatbot-log')
+    assert respuesta.status_code in (302, 401, 403)
+
+
+def test_una_consulta_del_panel_deja_su_fila(auth_client, db, monkeypatch, app):
+    from app.models import ChatbotQuery
+    app.config['ANTHROPIC_API_KEY'] = 'sk-test'
+    _montar(monkeypatch, [
+        _Respuesta([_usa('atenciones_hoy')], stop_reason='tool_use'),
+        _Respuesta([_texto('Hoy ha habido tres.')]),
+    ])
+
+    respuesta = auth_client.post('/admin/chat', json={'message': 'Que ha pasado hoy'})
+
+    assert respuesta.status_code == 200
+    fila = ChatbotQuery.query.one()
+    assert fila.pregunta == 'Que ha pasado hoy'
+    assert fila.respuesta == 'Hoy ha habido tres.'
+    assert fila.herramientas == 'atenciones_hoy'
+    assert fila.origen == 'panel'
+    assert fila.sin_datos is False
+    assert fila.cleaner_id is not None
+
+
+def test_la_consulta_sale_en_el_panel_y_se_puede_filtrar(auth_client, db, app, monkeypatch):
+    app.config['ANTHROPIC_API_KEY'] = 'sk-test'
+    _montar(monkeypatch, [_Respuesta([])])          # se queda sin respuesta
+    auth_client.post('/admin/chat', json={'message': 'Una pregunta rara'})
+
+    html = auth_client.get('/admin/chatbot-log').get_data(as_text=True)
+    assert 'Una pregunta rara' in html
+    solo_fallos = auth_client.get('/admin/chatbot-log?fallos=1').get_data(as_text=True)
+    assert 'Una pregunta rara' in solo_fallos
+
+
+def test_si_el_registro_falla_la_respuesta_sale_igual(auth_client, db, app, monkeypatch):
+    """Un apunte de diagnostico no puede tumbar el chat."""
+    from app.blueprints import chat as bp_chat
+    app.config['ANTHROPIC_API_KEY'] = 'sk-test'
+    _montar(monkeypatch, [_Respuesta([_texto('Aqui tienes.')])])
+    monkeypatch.setattr(bp_chat, 'ChatbotQuery',
+                        lambda **kw: (_ for _ in ()).throw(RuntimeError('tabla rota')))
+
+    respuesta = auth_client.post('/admin/chat', json={'message': 'Hola'})
+
+    assert respuesta.status_code == 200
+    assert respuesta.get_json()['response'] == 'Aqui tienes.'
+
+
+def test_la_purga_borra_las_consultas_viejas(app, db, cleaner_user):
+    from datetime import timedelta
+    from app.models import ChatbotQuery
+
+    vieja = ChatbotQuery(cleaner_id=cleaner_user.id, origen='panel',
+                         pregunta='De hace mucho', sin_datos=False,
+                         created_at=datetime.now() - timedelta(days=120))
+    reciente = ChatbotQuery(cleaner_id=cleaner_user.id, origen='panel',
+                            pregunta='De ayer', sin_datos=False,
+                            created_at=datetime.now() - timedelta(days=1))
+    db.session.add_all([vieja, reciente])
+    db.session.commit()
+
+    app.test_cli_runner().invoke(args=['purge-messages'])
+
+    quedan = [c.pregunta for c in ChatbotQuery.query.all()]
+    assert quedan == ['De ayer']

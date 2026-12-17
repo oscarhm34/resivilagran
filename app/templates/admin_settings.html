@@ -108,7 +108,7 @@
             </div>
         </div>
 
-        <div class="card mb-4">
+        <div class="card mb-4" id="asistente">
             <div class="card-header">Asistente IA (chatbot)</div>
             <div class="card-body">
 
@@ -117,6 +117,12 @@
                     tanto desde el panel como desde la webapp del trabajador: unas
                     instrucciones de partida y una lista de herramientas con las que
                     consulta la base de datos.
+                </p>
+
+                <p>
+                    <a href="{{ url_for('admin_bp.admin_chatbot_log') }}" class="btn btn-sm btn-outline-secondary">
+                        <i class="bi bi-list-ul me-1" aria-hidden="true"></i>Ver las consultas de los últimos 90 días
+                    </a>
                 </p>
 
                 <label class="form-label mb-1"><strong>Instrucciones de partida</strong></label>

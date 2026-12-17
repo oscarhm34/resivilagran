@@ -1046,8 +1046,22 @@ def _get_tool_handlers(is_admin: bool = False):
 
 # ── El bucle de herramientas ─────────────────────────────────────────────────
 
-MODELO = "claude-haiku-4-5-20251001"
-MAX_TOKENS = 2048
+# Haiku hasta el 17/12/2026. Con 19 herramientas y preguntas en lenguaje de
+# residencia se equivocaba de herramienta a menudo: acertaba con las frases que
+# el prompt enumeraba y fallaba con cualquier otra forma de decir lo mismo.
+MODELO = "claude-sonnet-5"
+# El razonamiento se decide solo segun lo que cueste la pregunta. "Quien trabaja
+# hoy" no piensa casi; "a quien no se le ha cambiado el panal esta manana"
+# —que son dos herramientas y una franja horaria— si.
+RAZONAMIENTO = {"type": "adaptive"}
+# Cuanto puede pensar. Es la perilla de la latencia: estas respuestas las espera
+# una trabajadora con el movil en la mano. Se empieza en medio y se decide con
+# los segundos que queden registrados en ChatbotQuery, no a ojo.
+ESFUERZO = {"effort": "medium"}
+# Los tokens de razonamiento cuentan dentro de max_tokens, asi que los 2048 de
+# antes cortaban la respuesta a media frase. Que la respuesta sea corta lo pide
+# el prompt; esto es solo el techo.
+MAX_TOKENS = 8000
 # Un tope para que una conversacion que se enreda no se lleve la factura ni un
 # worker por delante. Al agotarse NO se corta: se hace una ultima llamada sin
 # herramientas, que obliga al modelo a responder con lo que ya tiene.
@@ -1151,13 +1165,37 @@ def _texto_de(respuesta) -> str:
     return '\n'.join(partes)
 
 
+def _anotar_llamada(traza: dict | None, respuesta) -> None:
+    """Suma una llamada a la API y los tokens que ha leido de cache.
+
+    `getattr` en cascada a proposito: el cliente falso de los tests devuelve
+    respuestas sin `usage`, y el diagnostico no puede ser motivo de que el chat
+    reviente. Si la cache funciona, `tokens_cache_leidos` sale mayor que cero a
+    partir de la segunda pregunta; si sale siempre 0, algo esta cambiando el
+    prefijo entre peticiones.
+    """
+    if traza is None:
+        return
+    traza['vueltas'] = traza.get('vueltas', 0) + 1
+    uso = getattr(respuesta, 'usage', None)
+    leidos = getattr(uso, 'cache_read_input_tokens', None) or 0
+    traza['tokens_cache_leidos'] = traza.get('tokens_cache_leidos', 0) + leidos
+
+
 def chat(message: str, api_key: str, is_admin: bool = False,
-         historial=None) -> str:
+         historial=None, traza: dict | None = None) -> str:
     """Procesa un mensaje del usuario y devuelve la respuesta del chatbot.
 
     `historial` son los turnos anteriores de la conversacion, que manda el
     cliente. Sin el, cada pregunta llegaba suelta y "y de ella?" no podia
     funcionar.
+
+    `traza`, si se pasa, es un diccionario que esta funcion rellena por el
+    camino: que herramientas ha llamado, cuantas vueltas, cuantos segundos y
+    cuantos tokens ha leido de cache. Quien llama decide si lo guarda —lo hace
+    `blueprints/chat.py`— porque el nucleo no escribe en la base de datos: asi
+    se puede probar entero sin tabla ninguna, y un fallo al guardar el
+    diagnostico no puede tumbar la respuesta.
     """
     client = _crear_cliente(api_key)
     handlers = _get_tool_handlers(is_admin)
@@ -1169,6 +1207,12 @@ def chat(message: str, api_key: str, is_admin: bool = False,
     # justo lo que impide cachearlo.
     contexto = _bloque_de_fecha()
     available_tools = [t for t in TOOLS if t['name'] in handlers]
+    # El orden de render es herramientas -> sistema -> mensajes, asi que un
+    # unico punto de cache al final del sistema cachea las dos cosas: los
+    # esquemas de las 19 herramientas y el prompt. Es todo el prefijo estable,
+    # unos 5.000 tokens que antes se pagaban enteros en cada vuelta.
+    sistema = [{"type": "text", "text": prompt,
+                "cache_control": {"type": "ephemeral"}}]
 
     messages = _normalizar_historial(historial)
     messages.append({"role": "user", "content": f'{contexto}\n\n{message}'})
@@ -1180,10 +1224,13 @@ def chat(message: str, api_key: str, is_admin: bool = False,
         respuesta = client.messages.create(
             model=MODELO,
             max_tokens=MAX_TOKENS,
-            system=prompt,
+            system=sistema,
+            thinking=RAZONAMIENTO,
+            output_config=ESFUERZO,
             messages=messages,
             **({} if sin_tiempo else {"tools": available_tools}),
         )
+        _anotar_llamada(traza, respuesta)
         if sin_tiempo or respuesta.stop_reason != "tool_use":
             break
 
@@ -1191,6 +1238,8 @@ def chat(message: str, api_key: str, is_admin: bool = False,
         for bloque in respuesta.content:
             if getattr(bloque, 'type', None) != "tool_use":
                 continue
+            if traza is not None:
+                traza.setdefault('herramientas', []).append(bloque.name)
             contenido, es_error = _ejecutar_herramienta(handlers, bloque.name, bloque.input)
             # Un resultado por cada bloque, fallos incluidos y todos en el mismo
             # mensaje: dejarse uno es un 400, y repartirlos en varios mensajes
@@ -1211,12 +1260,25 @@ def chat(message: str, api_key: str, is_admin: bool = False,
         respuesta = client.messages.create(
             model=MODELO,
             max_tokens=MAX_TOKENS,
-            system=prompt,
+            system=sistema,
+            thinking=RAZONAMIENTO,
+            output_config=ESFUERZO,
             messages=messages,
         )
+        _anotar_llamada(traza, respuesta)
+
+    if traza is not None:
+        traza['segundos'] = round((datetime.now() - empezado).total_seconds(), 2)
 
     if getattr(respuesta, 'stop_reason', None) == 'refusal':
+        if traza is not None:
+            traza['sin_datos'] = True
         return ('No puedo responder a eso. Si crees que es un error, '
                 'prueba a preguntarlo de otra forma.')
-    return _texto_de(respuesta) or "No he podido generar una respuesta."
+    texto = _texto_de(respuesta)
+    if traza is not None:
+        # Se queda apuntado que esta pregunta acabo sin respuesta, que es
+        # justo por lo que existe este registro.
+        traza['sin_datos'] = not texto
+    return texto or "No he podido generar una respuesta."
 
